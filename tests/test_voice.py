@@ -348,3 +348,19 @@ def test_round_without_local_database_recovers_from_chatwoot(env):
     third = newer.round([2])
     assert third[2]["novas_tentativas"] == 1 and len(provider.calls) == 2
     assert provider.calls[1].to_number == "+5511999990000"
+
+
+def test_out_of_hours_note_only_once_across_sessions(env):
+    from omnichannel.config import Labels, Profiles
+    from omnichannel.service import VoiceService
+    from omnichannel.store import Store
+    from conftest import make_settings
+    service, cw, provider, clock = env()
+    clock.now = datetime(2026, 11, 28, 15, 0, tzinfo=timezone.utc)  # sábado
+    cw.add(10, labels=["ligar"])
+    service.round([2])
+    for _ in range(3):                                   # sessões novas de hora em hora
+        clock.now += timedelta(hours=1)
+        VoiceService(make_settings(), Profiles(Labels(), (make_profile(),)), Store(":memory:"), provider,
+                     chatwoot_factory=lambda _a: cw, clock=clock).round([2])
+    assert sum("Fora do horário" in n for _, n in cw.notes) == 1 and not provider.calls

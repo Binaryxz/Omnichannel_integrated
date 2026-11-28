@@ -1,4 +1,4 @@
-"""omnichannel serve | ligar | disparar | fila | rodar-fila | check | whatsapp"""
+"""omnichannel serve | ligar | disparar | fila | rodar-fila | rodada | check | whatsapp"""
 from __future__ import annotations
 
 import argparse
@@ -147,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("fila", help="mostra as últimas ligações")
     p.add_argument("--limite", type=int, default=30)
     sub.add_parser("rodar-fila", help="processa a fila uma vez (para cron, se não usar o serve)")
+    p = sub.add_parser("rodada", help="rodada completa sem servidor: retoma do Chatwoot, pega etiquetas, liga e grava resultados")
+    p.add_argument("--conta", type=int, action="append", required=True)
     sub.add_parser("check", help="confere configuração, ElevenLabs e Chatwoot")
     p = sub.add_parser("whatsapp", help="chamadas na Meta e modelo de permissão de cada número")
     p.add_argument("--ativar", action="store_true", help="liga as chamadas nos números que estão desligados")

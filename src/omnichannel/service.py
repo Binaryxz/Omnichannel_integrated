@@ -215,9 +215,11 @@ class VoiceService:
         window = policy.next_window(profile, now)
         if window > now + timedelta(minutes=1):
             self.store.update(row["id"], next_attempt_at=now_iso(window))
-            if row["attempts"] == 0 and row["next_attempt_at"] <= now_iso(now):
+            already = (conversation.get("custom_attributes") or {}).get("ligacao_agendada_para")
+            if row["attempts"] == 0 and already != now_iso(window):   # avisa uma vez só por agendamento
                 cw.private_note(conv_id, f"🕘 Fora do horário de ligação ({profile.business_hours}, "
                                          f"{profile.timezone}). Ligação agendada para {now_iso(window)} (UTC).")
+                self._save_state(cw, conv_id, {"ligacao_agendada_para": now_iso(window)})
             return
 
         phone = policy.normalize_phone(contact.get("phone_number"))
