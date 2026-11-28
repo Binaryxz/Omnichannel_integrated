@@ -2,6 +2,24 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (6): caminho SIP (Meta ↔ ElevenLabs) e causa real
+
+- Com OK do Gabriel, a NewSales3 (1177079652165138) passou a ligar por **SIP**:
+  - Meta: `calling.sip` ENABLED, servidor `sip.rtc.elevenlabs.io:5061`, SRTP `SDES`
+    (app_id do SIP: 1463016661775972; senha SIP pega com `include_sip_credentials=true`).
+    Com SIP ligado, a Meta não aceita mais ligação pela Graph API nesse número (nem pela
+    integração WhatsApp da ElevenLabs).
+  - ElevenLabs: número SIP `phnum_7401m8hm25j1fh49xf4knb32sqvp` (+5511979685601) →
+    `wa.meta.vc`, TLS, mídia criptografada obrigatória, usuário 5511979685601, senha da Meta,
+    `custom_from_domain: sip.rtc.elevenlabs.io` (sem isso a Meta recusa: "SIP server ... does not
+    match"). Agente Aline atribuído.
+  - Plugin: perfil com `telephony: sip` e `phone_number_id: phnum_7401m8hm25j1fh49xf4knb32sqvp`.
+- Resultado: a Meta recebe a ligação e recusa com **SIP 403 "Business eligibility payment issue"**.
+  É problema de pagamento/elegibilidade da conta para ligações (provável causa do 138038 também).
+  Conferir no WhatsApp Manager / Business Manager: forma de pagamento da WABA 1358750909221624,
+  status ativo, cartão aceitando cobrança internacional, saldo devedor, verificação da empresa.
+- Para voltar ao estado anterior: na Meta, `calling.sip.status` = DISABLED.
+
 ## 2026-11-28 (5): ElevenLabs conectada e primeira ligação real
 
 - O Gabriel importou a NewSales3 na ElevenLabs (ElevenAgents → WhatsApp). O Chatwoot continua
