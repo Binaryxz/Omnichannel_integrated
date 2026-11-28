@@ -268,3 +268,12 @@ def test_elevenlabs_whatsapp_body():
     assert started.provider_call_id == "c9" and seen["path"] == "/v1/convai/whatsapp/outbound-call"
     assert seen["body"]["whatsapp_user_id"] == "5511999990000"
     assert seen["body"]["whatsapp_call_permission_request_template_name"] == "t"
+
+
+def test_whatsapp_requires_contact_to_have_written(env):
+    profile = make_profile(telephony="whatsapp", phone_number_id="", whatsapp_numbers={66: "6641"},
+                           permission_template="t")
+    service, cw, provider, _ = env(profiles=[profile])
+    cw.add(10, labels=["ligar"], inbox_id=66)
+    cw.messages = lambda _c: [{"message_type": 1, "content": "oi, aqui é a Binary XZ"}]
+    assert service.request_call(2, 10)["status"] == "blocked" and not provider.calls

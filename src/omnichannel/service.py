@@ -213,7 +213,13 @@ class VoiceService:
             return
 
         phone = policy.normalize_phone(contact.get("phone_number"))
-        variables = build_variables(profile, conversation, cw.messages(conv_id), row["reason"] or "", row["id"])
+        messages = cw.messages(conv_id)
+        if profile.telephony == "whatsapp" and not any(m.get("message_type") == 0 and not m.get("private")
+                                                       for m in messages):
+            # Os modelos de permissão dizem "você entrou em contato": só vale para quem escreveu.
+            self._block(row, "o contato nunca escreveu nesta conversa (o pedido de ligação diz que ele entrou em contato)")
+            return
+        variables = build_variables(profile, conversation, messages, row["reason"] or "", row["id"])
 
         if self.settings.mode == "dry-run":
             self.store.update(row["id"], status="dry_run", phone=phone)

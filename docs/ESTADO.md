@@ -2,6 +2,23 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (4): modelos de retorno + primeira tentativa no número de teste
+
+- Modelos criados (MARKETING, com CALL_PERMISSION_REQUEST), **em análise na Meta**:
+  - WABAs 1358750909221624 (107) e 2697525993775574 (66): `retorno_contato_ligacao_v1`
+    ("Você entrou em contato com a Binary XZ...") e `retorno_pedido_ligacao_v1`
+    ("Recebemos o seu pedido de contato...").
+  - WABA 1138303241060350 (101, Europa): `bxz_eu_followup_call_en`.
+  - Só valem para quem realmente escreveu: o plugin bloqueia a ligação pelo WhatsApp se o contato
+    nunca mandou mensagem na conversa.
+- Teste no número do Gabriel (+55 11 97064-2908, contato 31, conversa 260914, caixa 107): pedido de
+  permissão `permissao_ligacao_v1` enviado pelo Chatwoot e **recusado pela Meta (131049, limite de
+  mensagens de marketing para esse usuário)**. Permissão continua `no_permission`.
+  Caminho: o número de teste manda "oi" para a NewSales3 (+55 11 97968-5601), abrindo a janela de
+  24 h; aí o pedido de permissão vai como mensagem interativa (sem modelo, sem esse limite).
+- Mesmo com permissão, **ninguém fala na ligação ainda**: falta importar o número na ElevenLabs
+  (IA) ou a licença Enterprise do Chatwoot (humano).
+
 ## 2026-11-28 (3): todas as caixas de API oficial no perfil
 
 - Pedido do Gabriel: "conecta em todas caixas de API oficial". Perfil `binary_br` agora tem
