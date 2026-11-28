@@ -6,6 +6,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from . import meta as meta_api
 from . import policy
 from .chatwoot import Chatwoot, contact_of
 from .config import Profile, Profiles, Settings
@@ -17,6 +18,9 @@ log = logging.getLogger("omnichannel.voice")
 HISTORY_CHARS = 3000
 TRANSCRIPT_CHARS = 6000
 GIVE_UP_HOURS = 2
+PERMISSION_WAIT_DAYS = 7          # quanto esperar o contato aceitar o pedido de permissão
+PERMISSION_CHECK_MINUTES = 10     # de quanto em quanto tempo conferir se ele aceitou
+CALL_PERMISSION_OK = ("permanent", "temporary", "granted")
 
 
 def _first_name(name: str) -> str:
@@ -81,7 +85,8 @@ def format_outcome_note(outcome: CallOutcome, attempt: int, max_attempts: int, r
 class VoiceService:
     def __init__(self, settings: Settings, profiles: Profiles, store: Store, provider: VoiceProvider,
                  chatwoot_factory: Callable[[int], Chatwoot] | None = None,
-                 clock: Callable[[], datetime] | None = None):
+                 clock: Callable[[], datetime] | None = None,
+                 meta_factory: Callable[[Profile], meta_api.Meta] | None = None):
         self.settings = settings
         self.profiles = profiles
         self.store = store
@@ -90,6 +95,8 @@ class VoiceService:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._factory = chatwoot_factory or self._default_chatwoot
         self._clients: dict[int, Chatwoot] = {}
+        self._meta_factory = meta_factory or (
+            lambda profile: meta_api.Meta(__import__("os").environ.get(profile.meta_token_env, "")))
 
     # ---- Chatwoot por conta ---------------------------------------------------
     def _default_chatwoot(self, account_id: int) -> Chatwoot:
@@ -214,8 +221,8 @@ class VoiceService:
 
         phone = policy.normalize_phone(contact.get("phone_number"))
         messages = cw.messages(conv_id)
-        if profile.telephony == "whatsapp" and not any(m.get("message_type") == 0 and not m.get("private")
-                                                       for m in messages):
+        if profile.telephony in ("whatsapp", "meta") and not any(
+                m.get("message_type") == 0 and not m.get("private") for m in messages):
             # Os modelos de permissão dizem "você entrou em contato": só vale para quem escreveu.
             self._block(row, "o contato nunca escreveu nesta conversa (o pedido de ligação diz que ele entrou em contato)")
             return
@@ -224,9 +231,12 @@ class VoiceService:
         if self.settings.mode == "dry-run":
             self.store.update(row["id"], status="dry_run", phone=phone)
             cw.update_labels(conv_id, remove={self.labels.trigger})
-            via = "pelo WhatsApp" if profile.telephony == "whatsapp" else f"por {profile.telephony}"
+            via = "pelo WhatsApp" if profile.telephony in ("whatsapp", "meta") else f"por {profile.telephony}"
             cw.private_note(conv_id, f"[simulação, CALL_MODE=dry-run] Ligaria agora {via} para {phone} com o perfil "
                                      f"{profile.name}. Motivo: {variables['motivo']}.")
+            return
+
+        if profile.telephony == "meta" and self._waiting_permission(row, profile, caller, phone, contact):
             return
 
         attempt = row["attempts"] + 1
@@ -242,10 +252,54 @@ class VoiceService:
                           provider_call_id=started.provider_call_id, started_at=now_iso(now), last_error=None)
         cw.update_labels(conv_id, add={self.labels.in_progress},
                          remove={self.labels.trigger, self.labels.no_answer, self.labels.failed})
-        how = ("pelo WhatsApp; se o contato ainda não deu permissão, ele recebe o pedido de permissão "
-               "e a ligação sai quando aceitar") if profile.telephony == "whatsapp" else f"por {profile.telephony}"
+        how = {"whatsapp": "pelo WhatsApp; se o contato ainda não deu permissão, ele recebe o pedido de "
+                           "permissão e a ligação sai quando aceitar",
+               "meta": "pelo WhatsApp (conector próprio)"}.get(profile.telephony, f"por {profile.telephony}")
         cw.private_note(conv_id, f"📞 Ligando para {phone} {how} (tentativa {attempt}/{profile.max_attempts}, "
                                  f"perfil {profile.name}).")
+
+    def _waiting_permission(self, row: sqlite3.Row, profile: Profile, caller: str, phone: str,
+                            contact: dict) -> bool:
+        """Ligação de empresa pelo WhatsApp só sai com permissão do contato. Sem ela: manda o pedido
+        de permissão (modelo do perfil) pela conversa do Chatwoot e reagenda, sem gastar tentativa."""
+        now = self._clock()
+        cw = self.cw(row["account_id"])
+        conv_id = row["conversation_id"]
+        meta = self._meta_factory(profile)
+        perm = meta_api.call_permission(meta, caller, phone.lstrip("+"))
+        if perm["status"] in CALL_PERMISSION_OK and perm["can_call"]:
+            return False
+        if perm["status"] in CALL_PERMISSION_OK:      # tem permissão, mas bateu limite de ligações
+            self.store.update(row["id"], next_attempt_at=now_iso(now + timedelta(hours=1)), phone=phone,
+                              last_error="limite de ligações da Meta para este contato")
+            return True
+        asked = row["permission_requested_at"]
+        if asked and now - datetime.fromisoformat(asked) > timedelta(days=PERMISSION_WAIT_DAYS):
+            self._block(row, f"o contato não aceitou o pedido de ligação em {PERMISSION_WAIT_DAYS} dias")
+            return True
+        if not asked:
+            if not perm["can_request"]:
+                self.store.update(row["id"], next_attempt_at=now_iso(now + timedelta(hours=6)), phone=phone,
+                                  last_error="a Meta não deixa pedir permissão agora (limite de pedidos)")
+                return True
+            name = build_variables(profile, {"meta": {"sender": contact}, "id": conv_id}, [], "", row["id"])
+            text = meta_api.PERMISSION_TEXTS.get(profile.template_language, meta_api.PERMISSION_TEXTS["en"])
+            cw.send_template(conv_id, text.replace("{{1}}", name["primeiro_nome"]), profile.permission_template,
+                             profile.template_language, [name["primeiro_nome"]])
+            cw.private_note(conv_id, "📲 Pedido de permissão de ligação enviado. A ligação sai assim que o "
+                                     "contato tocar em permitir.")
+            self.store.update(row["id"], permission_requested_at=now_iso(now), phone=phone)
+        self.store.update(row["id"], next_attempt_at=now_iso(now + timedelta(minutes=PERMISSION_CHECK_MINUTES)),
+                          phone=phone, last_error="aguardando o contato permitir a ligação")
+        return True
+
+    def permission_granted(self, wa_id: str) -> int:
+        """O contato aceitou o pedido (webhook da Meta): antecipa as ligações que esperavam por ele."""
+        phone = "+" + wa_id.lstrip("+")
+        count = self.store.make_due(phone, self._clock())
+        if count:
+            self.process_due()
+        return count
 
     def _after_failure(self, row: sqlite3.Row, profile: Profile, attempt: int, error: str) -> None:
         cw = self.cw(row["account_id"])

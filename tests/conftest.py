@@ -48,6 +48,9 @@ class FakeChatwoot:
         self.label_store[conv_id] = cur
         return cur
 
+    def send_template(self, conv_id, content, name, language, params, category="MARKETING"):
+        self.templates = getattr(self, "templates", []) + [(conv_id, name, language, params)]
+
     def private_note(self, conv_id, text):
         self.notes.append((conv_id, text))
 

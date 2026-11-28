@@ -12,6 +12,12 @@ Ordem combinada com o Gabriel:
 O objetivo é **ligar pelo WhatsApp** usando o número da caixa do Chatwoot (WhatsApp Cloud API da
 Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no código.
 
+**Decisão do Gabriel (28/11):** a ligação sai pelo **conector próprio** (`telephony: meta`):
+o plugin liga direto pela Calling API da Meta (WebRTC, `aiortc`) e o agente de voz da ElevenLabs
+fala pela conexão em tempo real (WebSocket). A integração WhatsApp da ElevenLabs falhou (erro
+138038) e o SIP direto não serve (a Meta só aceita Opus). Roda no **servidor do Chatwoot**, em
+`https://voz.binaryxz.com` (passo a passo em `deploy/INSTALAR.md`).
+
 ## Quando o usuário disser "start"
 
 1. Rode `bash start.sh`: cria o `.venv`, instala, cria `.env` e `config/profiles.yaml` a partir
@@ -54,8 +60,16 @@ Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no códi
 - `src/omnichannel/store.py`: fila em SQLite (`data/omnichannel.db`).
 - `src/omnichannel/voice/elevenlabs.py`: ligação pelo WhatsApp (`/v1/convai/whatsapp/outbound-call`)
   ou por Twilio/SIP; webhook pós-ligação com HMAC.
-- `src/omnichannel/meta.py`: chamadas ligadas no número e modelos com `CALL_PERMISSION_REQUEST`.
-- `src/omnichannel/server.py`: webhooks do Chatwoot e da ElevenLabs, `POST /calls`, agendador.
+- `src/omnichannel/meta.py`: configuração de chamadas, modelos de permissão, Calling API
+  (iniciar/encerrar ligação, permissão do contato) e leitura dos webhooks da Meta.
+- `src/omnichannel/gateway/`: conector próprio. `bridge.py` (uma ligação: WebRTC com a Meta ⇄
+  agente), `agent_ws.py` (WebSocket do agente ElevenLabs), `audio.py` (PCM 16 kHz nos dois
+  sentidos), `provider.py` (liga o conector ao plugin; `RoutingProvider` escolhe pelo perfil).
+- `deploy/`: docker compose (rede host por causa do UDP do WebRTC), nginx e `INSTALAR.md`.
+- O proxy da sessão na nuvem não deixa abrir WebSocket: o áudio com a ElevenLabs só dá para testar
+  no servidor. Aqui, `tests/test_gateway.py` simula a ligação inteira com WebRTC de verdade.
+- `src/omnichannel/server.py`: webhooks do Chatwoot, da ElevenLabs e da Meta (`/webhooks/meta`:
+  eventos de chamada e "aceitou o pedido de ligação"), `POST /calls`, agendador.
 - `src/omnichannel/client.py`: `request_call(...)` para os agentes.
 - `prompts/`: prompts dos agentes de voz. `tests/`: `pytest` (rodar antes de todo commit).
 

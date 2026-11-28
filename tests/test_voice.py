@@ -231,7 +231,7 @@ def test_example_profiles_load():
     profiles = load_profiles("config/profiles.example.yaml")
     assert profiles.resolve(2, 66).name == "binary_br"
     br = profiles.get("binary_br")
-    assert br.telephony == "whatsapp" and br.caller_id(107) == "1177079652165138"
+    assert br.telephony == "meta" and br.caller_id(107) == "1177079652165138"
     assert profiles.resolve(2, 59) is None  # caixa new fica de fora
     assert profiles.get("europa").consent.required
     assert not profiles.get("core").enabled
@@ -283,3 +283,40 @@ def test_failure_reason_from_whatsapp_error():
     out = parse_conversation({"conversation_id": "c", "status": "failed", "transcript": [], "metadata": {
         "error": {"code": 138038, "reason": "WhatsApp could not place the call."}}})
     assert out.status == "failed" and "138038" in out.failure_reason
+
+
+def test_meta_mode_asks_permission_then_calls_when_accepted(env, monkeypatch):
+    from omnichannel import meta as meta_api
+    profile = make_profile(telephony="meta", phone_number_id="", whatsapp_numbers={66: "6641"},
+                           permission_template="retorno_contato_ligacao_v1")
+    service, cw, provider, clock = env(profiles=[profile])
+    service._meta_factory = lambda _p: None
+    state = {"status": "no_permission"}
+    monkeypatch.setattr(meta_api, "call_permission", lambda m, phone, wa: {
+        "status": state["status"], "can_request": True, "can_call": state["status"] == "permanent"})
+    cw.add(10, labels=["ligar"], inbox_id=66)
+    out = service.request_call(2, 10)
+    assert out["status"] == "queued" and not provider.calls
+    assert cw.templates == [(10, "retorno_contato_ligacao_v1", "pt_BR", ["Maria"])]
+    service.tick()                                  # ainda sem permissão: não pede de novo
+    assert len(cw.templates) == 1 and not provider.calls
+    state["status"] = "permanent"                   # contato tocou em permitir (webhook da Meta)
+    assert service.permission_granted("5511999990000") == 1
+    assert len(provider.calls) == 1 and provider.calls[0].telephony == "meta"
+    assert service.store.get(out["call_id"])["attempts"] == 1
+
+
+def test_meta_mode_gives_up_after_seven_days(env, monkeypatch):
+    from datetime import timedelta
+    from omnichannel import meta as meta_api
+    profile = make_profile(telephony="meta", phone_number_id="", whatsapp_numbers={66: "6641"},
+                           permission_template="t")
+    service, cw, provider, clock = env(profiles=[profile])
+    service._meta_factory = lambda _p: None
+    monkeypatch.setattr(meta_api, "call_permission", lambda *a: {
+        "status": "no_permission", "can_request": True, "can_call": False})
+    cw.add(10, labels=["ligar"], inbox_id=66)
+    call = service.request_call(2, 10)
+    clock.now += timedelta(days=8)
+    service.tick()
+    assert service.store.get(call["call_id"])["status"] == "blocked"

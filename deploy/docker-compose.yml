@@ -1,0 +1,16 @@
+# Sobe o plugin no servidor do Chatwoot. Rede "host": o WebRTC das ligações usa portas UDP
+# aleatórias, e com a rede do host elas saem pelo IP público sem mapear porta por porta.
+services:
+  omnichannel:
+    build: ..
+    container_name: omnichannel
+    restart: unless-stopped
+    network_mode: host
+    env_file: ../.env
+    environment:
+      DATABASE_PATH: /data/omnichannel.db
+      PROFILES_FILE: /app/config/profiles.yaml
+    volumes:
+      - ./data:/data
+      - ../config/profiles.yaml:/app/config/profiles.yaml:ro
+    command: ["omnichannel", "serve", "--host", "127.0.0.1", "--port", "8090"]

@@ -27,10 +27,22 @@ def _load_dotenv(path: str = ".env") -> None:
 
 
 def build_service() -> VoiceService:
+    import os
+    from .gateway.provider import GatewayProvider, RoutingProvider
+    from .meta import Meta
     settings = Settings.from_env()
     profiles = load_profiles(settings.profiles_file)
-    provider = ElevenLabs(settings.elevenlabs_api_url, settings.elevenlabs_api_key)
-    return VoiceService(settings, profiles, Store(settings.database_path), provider)
+    elevenlabs = ElevenLabs(settings.elevenlabs_api_url, settings.elevenlabs_api_key)
+    gateway = None
+    if any(p.telephony == "meta" for p in profiles.items):
+        token_by_phone = {phone_id: os.environ.get(p.meta_token_env, "")
+                          for p in profiles.items for phone_id in p.whatsapp_numbers.values()}
+        gateway = GatewayProvider(el_api_url=settings.elevenlabs_api_url, el_api_key=settings.elevenlabs_api_key,
+                                  meta_for=lambda phone_id: Meta(token_by_phone.get(phone_id, "")),
+                                  ice_servers=list(settings.stun_servers))
+    service = VoiceService(settings, profiles, Store(settings.database_path), RoutingProvider(elevenlabs, gateway))
+    service.gateway = gateway
+    return service
 
 
 def cmd_check(service: VoiceService) -> int:

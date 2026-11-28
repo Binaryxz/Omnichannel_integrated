@@ -2,6 +2,27 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (7): conector próprio (decisão do Gabriel)
+
+- Escolha: **conector próprio** rodando no **servidor do Chatwoot** (`voz.binaryxz.com`).
+- Feito: `src/omnichannel/gateway/` + `telephony: meta` no perfil `binary_br`.
+  - Liga pela Calling API da Meta com oferta WebRTC (aiortc), recebe a resposta do cliente pelo
+    webhook `calls` do app do conector, abre o agente da ElevenLabs por WebSocket (URL assinada) e
+    passa o áudio nos dois sentidos (Opus ⇄ PCM 16 kHz). Fim: cliente desliga, agente encerra
+    (end_call), não atende em 60 s ou 20 min de ligação. Resultado (resumo, dados, transcrição) vem
+    da conversa da ElevenLabs e vai para o Chatwoot como antes.
+  - Permissão: antes de ligar, o plugin consulta a permissão na Meta; sem ela, manda o modelo de
+    permissão **pela conversa do Chatwoot** e espera (confere a cada 10 min, ou na hora pelo webhook
+    "aceitou"); desiste em 7 dias. Não gasta tentativa enquanto espera.
+  - Agente Aline com áudio PCM 16 kHz (entrada e saída) para o conector.
+  - 29 testes, incluindo ligação simulada com WebRTC de verdade (tom do "cliente" chega ao agente,
+    fala do agente chega ao "cliente", desliga na Meta quando o agente encerra).
+- Instalação: `deploy/INSTALAR.md` (DNS, .env, docker compose, nginx+certbot, app da Meta com
+  webhook `calls`/`messages`, inscrição do app na WABA, webhook do Chatwoot, teste).
+- Na Meta, a NewSales3 está com SIP desligado e SRTP DTLS (pronto para o conector).
+- Pendente do Gabriel: acesso ao servidor do Chatwoot (ou rodar os comandos), DNS de
+  `voz.binaryxz.com`, escolher o app da Meta do conector e pegar a chave secreta dele, tokens novos.
+
 ## 2026-11-28 (6): caminho SIP (Meta ↔ ElevenLabs) e causa real
 
 - Com OK do Gabriel, a NewSales3 (1177079652165138) passou a ligar por **SIP**:

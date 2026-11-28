@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS calls (
     started_at TEXT,
     provider_call_id TEXT,
     last_error TEXT,
+    permission_requested_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -48,6 +49,9 @@ class Store:
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}
+        if "permission_requested_at" not in cols:     # banco criado por versão anterior
+            self.conn.execute("ALTER TABLE calls ADD COLUMN permission_requested_at TEXT")
         self.lock = threading.RLock()
 
     def active_for(self, account_id: int, conversation_id: int) -> sqlite3.Row | None:
@@ -88,6 +92,13 @@ class Store:
         return self.conn.execute(
             "SELECT * FROM calls WHERE status='queued' AND next_attempt_at<=? ORDER BY next_attempt_at, id",
             (now_iso(now),)).fetchall()
+
+    def make_due(self, phone: str, now: datetime | None = None) -> int:
+        with self.lock:
+            cur = self.conn.execute("UPDATE calls SET next_attempt_at=?, updated_at=? "
+                                    "WHERE status='queued' AND phone=?", (now_iso(now), now_iso(), phone))
+            self.conn.commit()
+            return cur.rowcount
 
     def calling(self) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM calls WHERE status='calling'").fetchall()

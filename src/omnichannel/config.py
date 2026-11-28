@@ -34,6 +34,9 @@ class Settings:
     mode: str
     scheduler_interval_seconds: int
     stale_call_minutes: int
+    meta_app_secret: str = ""
+    meta_verify_token: str = ""
+    stun_servers: tuple[str, ...] = ("stun:stun.l.google.com:19302",)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -53,6 +56,10 @@ class Settings:
             mode=mode,
             scheduler_interval_seconds=int(_env("SCHEDULER_INTERVAL_SECONDS", "60")),
             stale_call_minutes=int(_env("STALE_CALL_MINUTES", "20")),
+            meta_app_secret=_env("META_APP_SECRET"),
+            meta_verify_token=_env("META_VERIFY_TOKEN"),
+            stun_servers=tuple(x.strip() for x in _env("STUN_SERVERS", "stun:stun.l.google.com:19302").split(",")
+                               if x.strip()),
         )
 
 
@@ -91,7 +98,7 @@ class Profile:
     inbox_ids: tuple[int, ...]
     agent_id: str
     phone_number_id: str
-    telephony: str                 # "whatsapp" (padrão), "twilio" ou "sip"
+    telephony: str                 # "meta" (conector próprio), "whatsapp" (integração ElevenLabs), "twilio", "sip"
     language: str
     timezone: str
     business_hours: str            # "09:00-18:00"
@@ -112,7 +119,7 @@ class Profile:
 
     def caller_id(self, inbox_id: int | None) -> str | None:
         """Quem origina a ligação: número da Meta da caixa (WhatsApp) ou número da ElevenLabs."""
-        if self.telephony == "whatsapp":
+        if self.telephony in ("whatsapp", "meta"):
             return self.whatsapp_numbers.get(int(inbox_id)) if inbox_id is not None else None
         return self.phone_number_id or None
 
@@ -125,7 +132,7 @@ class Profile:
     def ready(self) -> bool:
         if not (self.enabled and self.agent_id):
             return False
-        if self.telephony == "whatsapp":
+        if self.telephony in ("whatsapp", "meta"):
             return bool(self.whatsapp_numbers and self.permission_template)
         return bool(self.phone_number_id)
 
@@ -151,8 +158,8 @@ def _profile(name: str, raw: dict[str, Any]) -> Profile:
     consent = raw.get("consent") or {}
     wa = raw.get("whatsapp") or {}
     telephony = str(el.get("telephony", "whatsapp"))
-    if telephony not in ("whatsapp", "twilio", "sip"):
-        raise ValueError(f"perfil {name}: elevenlabs.telephony deve ser 'whatsapp', 'twilio' ou 'sip'")
+    if telephony not in ("meta", "whatsapp", "twilio", "sip"):
+        raise ValueError(f"perfil {name}: elevenlabs.telephony deve ser 'meta', 'whatsapp', 'twilio' ou 'sip'")
     return Profile(
         name=name,
         enabled=bool(raw.get("enabled", False)),

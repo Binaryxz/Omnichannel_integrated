@@ -12,10 +12,12 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "pyyaml>=6.0",
+    "aiortc>=1.9",
+    "websockets>=13",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "respx>=0.21"]
+dev = ["pytest>=8", "respx>=0.21", "pytest-timeout>=2", "numpy>=1.26"]
 
 [project.scripts]
 omnichannel = "omnichannel.cli:main"

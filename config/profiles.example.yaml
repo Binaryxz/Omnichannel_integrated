@@ -22,7 +22,7 @@ profiles:
       inbox_ids: [107, 66, 106]     # todas as caixas WhatsApp oficiais da conta 2
     elevenlabs:
       agent_id: agent_6601m8hjskdhftfsf5cz5mvfvkrh   # "Aline · Binary XZ (WhatsApp)", voz Isabela (pt)
-      telephony: whatsapp
+      telephony: meta               # conector próprio: Meta direto + agente ElevenLabs (whatsapp = integração deles)
     whatsapp:
       meta_token_env: META_TOKEN_BM1
       permission_template: permissao_ligacao_v1   # mesmo nome em todas as WABAs do perfil

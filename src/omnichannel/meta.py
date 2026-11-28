@@ -73,3 +73,72 @@ def create_permission_template(meta: Meta, waba_id: str, name: str, language: st
             {"type": "CALL_PERMISSION_REQUEST"},
         ],
     })
+
+
+# ---- Calling API (ligação feita pelo nosso conector) --------------------------------
+def call_permission(meta: Meta, phone_number_id: str, wa_id: str) -> dict:
+    """{'status': 'permanent'|'temporary'|'no_permission'|..., 'can_request': bool, 'can_call': bool}"""
+    data = meta._req("GET", f"/{phone_number_id}/call_permissions", params={"user_wa_id": wa_id})
+    actions = {a.get("action_name"): bool(a.get("can_perform_action")) for a in data.get("actions") or []}
+    return {"status": (data.get("permission") or {}).get("status", "no_permission"),
+            "can_request": actions.get("send_call_permission_request", False),
+            "can_call": actions.get("start_call", False)}
+
+
+def start_call(meta: Meta, phone_number_id: str, wa_id: str, sdp_offer: str) -> str:
+    data = meta._req("POST", f"/{phone_number_id}/calls", json={
+        "messaging_product": "whatsapp", "to": wa_id, "action": "connect",
+        "session": {"sdp_type": "offer", "sdp": sdp_offer}})
+    calls = data.get("calls") or []
+    if not calls or not calls[0].get("id"):
+        raise MetaError(f"a Meta não devolveu o id da ligação: {data}")
+    return calls[0]["id"]
+
+
+def terminate_call(meta: Meta, phone_number_id: str, call_id: str) -> None:
+    meta._req("POST", f"/{phone_number_id}/calls", json={
+        "messaging_product": "whatsapp", "call_id": call_id, "action": "terminate"})
+
+
+def verify_webhook_signature(raw_body: bytes, header: str | None, app_secret: str) -> bool:
+    import hashlib
+    import hmac
+    if not header or not header.startswith("sha256="):
+        return False
+    expected = hmac.new(app_secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header.removeprefix("sha256="))
+
+
+def call_events(payload: dict) -> list[dict]:
+    """Eventos de chamada de um webhook da Meta (campo "calls"), num formato simples:
+    {call_id, phone_number_id, event: connect|terminate|status, sdp, status, duration, wa_id}."""
+    out = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            value = change.get("value") or {}
+            phone_id = str((value.get("metadata") or {}).get("phone_number_id") or "")
+            for call in value.get("calls") or []:
+                session = call.get("session") or {}
+                out.append({"call_id": call.get("id"), "phone_number_id": phone_id,
+                            "event": call.get("event"), "sdp": session.get("sdp"),
+                            "sdp_type": session.get("sdp_type"), "status": call.get("status"),
+                            "duration": call.get("duration"), "wa_id": call.get("to")})
+            for st in value.get("statuses") or []:
+                if st.get("type") == "call" or str(st.get("id", "")).startswith("wacid."):
+                    out.append({"call_id": st.get("id"), "phone_number_id": phone_id, "event": "status",
+                                "status": st.get("status"), "sdp": None, "sdp_type": None,
+                                "duration": None, "wa_id": st.get("recipient_id")})
+    return out
+
+
+def permission_replies(payload: dict) -> list[str]:
+    """wa_ids que aceitaram o pedido de permissão de ligação (mensagem interativa de resposta)."""
+    out = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            for msg in (change.get("value") or {}).get("messages") or []:
+                inter = msg.get("interactive") or {}
+                reply = inter.get("call_permission_reply") or {}
+                if inter.get("type") == "call_permission_reply" and reply.get("response") == "accept":
+                    out.append(str(msg.get("from") or ""))
+    return [w for w in out if w]

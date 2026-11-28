@@ -3,11 +3,14 @@
   GET  /health
   POST /webhooks/chatwoot?token=...   eventos do Chatwoot (etiqueta "ligar" ou nota privada "/ligar ...")
   POST /webhooks/elevenlabs           resultado das ligações (assinatura HMAC)
+  GET  /webhooks/meta                 verificação do webhook do app da Meta
+  POST /webhooks/meta                 eventos de chamada (conector próprio) e respostas de permissão
   POST /calls                         pedido de ligação vindo de um agente (Authorization: Bearer ...)
   GET  /calls                         últimas ligações da fila (Authorization: Bearer ...)
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -16,8 +19,10 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
+from . import meta as meta_api
 from .service import VoiceService
 from .voice.elevenlabs import parse_webhook, verify_signature
 
@@ -72,8 +77,14 @@ def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
             except Exception:
                 pass
 
+    gateway = getattr(service, "gateway", None)
+    if gateway is not None:
+        gateway.on_outcome = lambda outcome: guarded(service.handle_outcome, outcome)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if gateway is not None:
+            gateway.attach_loop(asyncio.get_running_loop())
         thread = None
         if run_scheduler:
             thread = threading.Thread(target=loop, name="omnichannel-scheduler", daemon=True)
@@ -120,6 +131,29 @@ def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
         if outcome is None:
             return {"ignored": "evento sem resultado"}
         return guarded(service.handle_outcome, outcome)
+
+    @app.get("/webhooks/meta")
+    def meta_verify(request: Request):
+        q = request.query_params
+        if (q.get("hub.mode") == "subscribe" and settings.meta_verify_token
+                and hmac.compare_digest(q.get("hub.verify_token", ""), settings.meta_verify_token)):
+            return PlainTextResponse(q.get("hub.challenge", ""))
+        raise HTTPException(403, "token de verificação inválido")
+
+    @app.post("/webhooks/meta")
+    async def meta_webhook(request: Request, background: BackgroundTasks) -> dict:
+        raw = await request.body()
+        if not settings.meta_app_secret or not meta_api.verify_webhook_signature(
+                raw, request.headers.get("x-hub-signature-256"), settings.meta_app_secret):
+            raise HTTPException(401, "assinatura inválida")
+        payload = json.loads(raw)
+        handled = []
+        if gateway is not None:
+            handled = await gateway.handle_events(meta_api.call_events(payload))
+        for wa_id in meta_api.permission_replies(payload):
+            background.add_task(guarded, service.permission_granted, wa_id)
+            handled.append(f"permissao:{wa_id[-4:]}")
+        return {"handled": handled}
 
     @app.post("/calls")
     def create_call(body: CallIn, request: Request) -> dict:

@@ -73,6 +73,14 @@ class Chatwoot:
         return self._req("POST", f"/conversations/{conversation_id}/messages",
                          json={"content": text, "message_type": "outgoing", "private": True})
 
+    def send_template(self, conversation_id: int, content: str, name: str, language: str,
+                      params: list[str], category: str = "MARKETING") -> dict:
+        """Modelo do WhatsApp enviado pela conversa (aparece no Chatwoot como mensagem normal)."""
+        return self._req("POST", f"/conversations/{conversation_id}/messages", json={
+            "content": content, "message_type": "outgoing",
+            "template_params": {"name": name, "category": category, "language": language,
+                                "processed_params": {str(i + 1): v for i, v in enumerate(params)}}})
+
     def labels(self, conversation_id: int) -> list[str]:
         return list(self._req("GET", f"/conversations/{conversation_id}/labels").get("payload") or [])
 

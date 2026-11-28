@@ -46,6 +46,23 @@ Chatwoot: nota privada (resumo, dados coletados, transcrição) + etiqueta + atr
 
 `CALL_MODE`: `off` (ignora tudo), `dry-run` (só grava a simulação no Chatwoot) e `on` (liga).
 
+## Conector próprio (`telephony: meta`)
+
+A ligação sai direto pela Calling API da Meta, e o agente da ElevenLabs fala por uma conexão em
+tempo real:
+
+```
+Plugin ── POST /{número}/calls (oferta WebRTC) ──▶ Meta ──▶ toca no WhatsApp do cliente
+   ▲                                                  │ cliente atende
+   └──── webhook "calls" (resposta WebRTC) ◀───────────┘
+   │
+   ├── áudio do cliente (Opus → PCM 16 kHz) ──▶ agente ElevenLabs (WebSocket)
+   └── fala do agente (PCM 16 kHz → Opus)   ◀──┘
+```
+
+Sem permissão do contato, o plugin manda o modelo de pedido de permissão pela conversa do
+Chatwoot e liga quando ele aceitar. Instalação no servidor: `deploy/INSTALAR.md`.
+
 ## Instalação
 
 ```bash
