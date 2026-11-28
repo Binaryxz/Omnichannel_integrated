@@ -38,7 +38,8 @@ MAX_ATTEMPTS = 3
 HISTORY_CHARS = 3000
 RATE_WINDOW_DAYS = 7
 
-HARD_EVENTS = {"hard_bounce", "bounce", "bounced", "invalid_email", "invalid", "rejected", "permanent_failure"}
+HARD_EVENTS = {"hard_bounce", "bounce", "bounced", "invalid_email", "invalid", "rejected", "permanent_failure",
+               "blocked"}  # blocked: o Brevo já bloqueia o endereço (lista de bloqueio da conta)
 COMPLAINT_EVENTS = {"spam", "complaint", "complained", "abuse"}
 UNSUB_EVENTS = {"unsubscribed", "unsubscribe"}
 SOFT_EVENTS = {"soft_bounce", "deferred", "transient_failure", "delayed"}
@@ -206,7 +207,7 @@ class EmailService:
         if s.transport not in self.transports:
             return f"transporte {s.transport!r} não configurado (EMAIL_SMTP_{s.transport.upper()})"
         if p.audience == "cold" and s.transport == "brevo":
-            return "Brevo não aceita prospecção fria pelos termos de uso: use um SMTP próprio"
+            return "o Brevo proíbe lista fria nos termos de uso (risco de suspender a conta): público 'cold' só por SMTP próprio"
         return None
 
     def pick_sender(self, p: EmailProfile, avoid: str | None = None) -> Sender | None:
@@ -224,7 +225,7 @@ class EmailService:
                 continue
             last = self.store.last_send_at(s.address)
             gap = p.min_gap_seconds * (1 + 0.5 * self._rand())  # variação: envio não sai em ritmo de robô
-            if last and (now - last).total_seconds() < gap:
+            if gap and last and (now - last).total_seconds() < gap:
                 continue
             if best is None or st["sent_today"] < best[0]:
                 best = (st["sent_today"], s)
@@ -257,7 +258,8 @@ class EmailService:
                    "empresa": ctx.get("empresa") or ctx.get("company") or ""}
         contact.update({k: str(v) for k, v in ctx.items() if k not in contact and v})
         if not row["conversation_id"]:
-            if p.consent_required and not _truthy(ctx.get("consentimento") or ctx.get("consent")):
+            if (p.consent_required or p.audience == "contacts") and \
+                    not _truthy(ctx.get("consentimento") or ctx.get("consent")):
                 return contact, "", "sem consentimento registrado na lista (coluna consentimento)"
             if _truthy(ctx.get("nao_enviar_email")):
                 return contact, "", "marcado na lista para não receber e-mail"
@@ -279,10 +281,14 @@ class EmailService:
                                                p.consent_attribute and f"atributo '{p.consent_attribute}'") if x)
                 return contact, "", f"sem consentimento para e-mail ({need or 'configure email.consent no perfil'})"
         lines = []
+        wrote = False
         for m in cw.messages(row["conversation_id"]):
             if m.get("private") or m.get("message_type") not in (0, 1) or not (m.get("content") or "").strip():
                 continue
+            wrote = wrote or m.get("message_type") == 0
             lines.append(f"{'Cliente' if m.get('message_type') == 0 else 'Equipe'}: {m['content'].strip()}")
+        if p.audience == "contacts" and not wrote:
+            return contact, "", "o contato nunca escreveu nesta conversa (público 'contacts' é só quem falou conosco)"
         return contact, "\n".join(lines)[-HISTORY_CHARS:], None
 
     def process(self, row: sqlite3.Row, p: EmailProfile, sender: Sender) -> None:

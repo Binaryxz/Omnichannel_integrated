@@ -62,6 +62,8 @@ FOOTER = {
 }
 REASON = {
     ("pt", "cold"): "sua empresa atua em um segmento que atendemos",
+    ("pt", "contacts"): "você conversou com a {empresa}",
+    ("en", "contacts"): "you have been in touch with {empresa}",
     ("pt", "consent"): "você aceitou receber contato da {empresa}",
     ("pt", "newsletter"): "você se inscreveu para receber conteúdo da {empresa}",
     ("en", "cold"): "your company works in a field we serve",
@@ -148,7 +150,7 @@ def build_email(*, profile: EmailProfile, sender: Sender, to_email: str, to_name
         "Feedback-ID": f"{campaign}:{profile.name}:{profile.audience}:binaryxz",
         "X-Omnichannel-Id": str(email_id),
     }
-    if profile.audience != "cold":
+    if profile.audience in ("consent", "newsletter"):
         headers["Precedence"] = "bulk"
     return OutgoingEmail(
         sender=sender, to_email=to_email, to_name=to_name, subject=subject.strip(),

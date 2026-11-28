@@ -315,3 +315,50 @@ def test_dry_run_works_before_smtp_exists(eenv, tmp_path):
     svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, ["maria@acme.com.br,Maria,Acme,,"]))
     svc.tick()
     assert svc.store.recent(1)[0]["status"] == "dry_run"
+
+
+# ---- Brevo e público "contacts" ------------------------------------------------------------
+def test_contacts_audience_only_people_who_wrote(eenv, tmp_path):
+    p = make_eprofile(audience="contacts", senders=(Sender("aline@contato.example.com", "Aline", "brevo"),),
+                      skip_free_mail=False, skip_role_accounts=False, min_gap_seconds=0,
+                      warmup=Warmup(start=50, step=25, daily_max=300))
+    svc, cw, transports, _ = eenv(profile=p)
+    cw.add(10, email="maria@gmail.com", labels=["retorno"])
+    cw.add(11, email="joao@acme.com.br", labels=["retorno"])
+    cw.messages = lambda conv_id: ([{"message_type": 1, "content": "Olá! Posso ajudar?", "created_at": 1}]
+                                   if conv_id == 11 else FakeChatwoot.messages(cw, conv_id))
+    svc.campaign_from_label("binary_br", "c1", "retorno")
+    svc.campaign_from_csv("binary_br", "lista", csv_file(tmp_path, ["fria@acme.com.br,Fria,Acme,,"]))
+    svc.tick()
+    assert [m.to_email for m in transports["brevo"].sent] == ["maria@gmail.com"]  # vários no mesmo ciclo
+    reasons = {r["email"]: r["last_error"] for r in svc.store.recent(10)}
+    assert "nunca escreveu" in reasons["joao@acme.com.br"]
+    assert "consentimento" in reasons["fria@acme.com.br"]
+    msg = transports["brevo"].sent[0]
+    assert "você conversou com a Binary XZ" in msg.text and "Precedence" not in msg.headers
+
+
+def test_brevo_transport_and_dns_records():
+    import httpx
+    from omnichannel.email.transports import BrevoTransport, dns_records
+    seen = {}
+
+    def handler(request):
+        seen["body"] = __import__("json").loads(request.content)
+        seen["key"] = request.headers.get("api-key")
+        return httpx.Response(201, json={"messageId": "<abc@smtp-relay.brevo.com>"})
+
+    p = make_eprofile(audience="contacts")
+    msg = build_email(profile=p, sender=Sender("aline@contato.example.com", "Aline", "brevo"),
+                      to_email="maria@acme.com.br", to_name="Maria", subject="Oi", body=GOOD_BODY,
+                      public_url="https://omni.example.com", secret="k", campaign="c1", email_id=1)
+    sent = BrevoTransport("https://brevo.test", "KEY", transport=httpx.MockTransport(handler)).send(msg)
+    assert sent.provider_id == "<abc@smtp-relay.brevo.com>" and seen["key"] == "KEY"
+    body = seen["body"]
+    assert body["sender"]["email"] == "aline@contato.example.com" and body["textContent"] and body["htmlContent"]
+    assert body["headers"]["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+    recs = dns_records({"dns_records": {"dkim_record": {"type": "TXT", "host_name": "mail._domainkey", "value": "k=rsa",
+                                                         "status": False},
+                                        "brevo_code": {"type": "TXT", "host_name": "@", "value": "brevo-code:1",
+                                                       "status": True}}})
+    assert ("TXT", "mail._domainkey", "k=rsa", "falta") in recs and recs[1][3] == "ok"

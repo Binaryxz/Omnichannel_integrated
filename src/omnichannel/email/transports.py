@@ -100,6 +100,56 @@ class BrevoTransport:
         return Sent(provider_id=str(resp.json().get("messageId") or msg.message_id))
 
 
+class BrevoAdmin:
+    """Configuração da conta do Brevo pela API: domínio de envio, DNS pedido e webhook de eventos."""
+
+    EVENTS = ["delivered", "hardBounce", "softBounce", "blocked", "spam", "invalid", "deferred", "unsubscribed"]
+
+    def __init__(self, api_url: str, api_key: str, transport: httpx.BaseTransport | None = None):
+        headers = {"accept": "application/json"}
+        if api_key:
+            headers["api-key"] = api_key
+        self.http = httpx.Client(base_url=api_url, headers=headers, timeout=30.0, transport=transport)
+
+    def _req(self, method: str, url: str, **kw) -> dict:
+        resp = self.http.request(method, url, **kw)
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Brevo {method} {url} -> {resp.status_code}: {resp.text[:300]}")
+        return resp.json() if resp.content else {}
+
+    def account(self) -> dict:
+        return self._req("GET", "/v3/account")
+
+    def domains(self) -> list[dict]:
+        return list(self._req("GET", "/v3/senders/domains").get("domains") or [])
+
+    def domain(self, name: str) -> dict:
+        return self._req("GET", f"/v3/senders/domains/{name}")
+
+    def create_domain(self, name: str) -> dict:
+        return self._req("POST", "/v3/senders/domains", json={"name": name})
+
+    def authenticate_domain(self, name: str) -> dict:
+        return self._req("PUT", f"/v3/senders/domains/{name}/authenticate")
+
+    def webhooks(self) -> list[dict]:
+        return list(self._req("GET", "/v3/webhooks", params={"type": "transactional"}).get("webhooks") or [])
+
+    def create_webhook(self, url: str) -> dict:
+        return self._req("POST", "/v3/webhooks", json={"url": url, "type": "transactional", "events": self.EVENTS,
+                                                       "description": "omnichannel: bounces, spam, descadastro"})
+
+
+def dns_records(domain_info: dict) -> list[tuple[str, str, str, str]]:
+    """(tipo, nome, valor, situação) a partir da resposta do Brevo, para o Gabriel criar no DNS."""
+    out = []
+    for key, rec in (domain_info.get("dns_records") or {}).items():
+        if isinstance(rec, dict):
+            out.append((str(rec.get("type") or "TXT"), str(rec.get("host_name") or rec.get("hostname") or key),
+                        str(rec.get("value") or ""), "ok" if rec.get("status") else "falta"))
+    return out
+
+
 def build_transports(settings: EmailSettings) -> dict[str, Transport]:
     out: dict[str, Transport] = {name: SmtpTransport(srv) for name, srv in settings.smtp_servers.items()}
     out["brevo"] = BrevoTransport(settings.brevo_api_url, settings.brevo_api_key)

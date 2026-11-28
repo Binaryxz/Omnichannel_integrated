@@ -51,44 +51,37 @@ profiles:
     variables:
       empresa_nossa: Binary XZ
       atendente: Aline
-    # Prospecção fria no Brasil. Sai de um subdomínio só para isso (contato.binaryxz.com), por SMTP
-    # próprio (MTA): o Brevo e o MailerSend proíbem lista fria nos termos de uso.
+    # E-mail pelo Brevo, para quem já falou com a Binary XZ no Chatwoot (público "contacts").
+    # Lista fria não: os termos do Brevo proíbem e a conta pode ser suspensa.
     email:
-      enabled: false                # ligar só depois do DNS do subdomínio e do MTA prontos
-      audience: cold
+      enabled: false                # ligar depois de autenticar contato.binaryxz.com no Brevo
+      audience: contacts
       from_name: Aline · Binary XZ
-      transport: mta                # EMAIL_SMTP_MTA no .env
-      senders:                      # rodízio: cada caixa tem o próprio limite e aquecimento (a criar)
-        - aline@contato.binaryxz.com
-        - comercial@contato.binaryxz.com
-      reply_to: ""                  # vazio = responde para o remetente (precisa de MX no subdomínio)
-      bounce_address: bounces@contato.binaryxz.com
+      transport: brevo
+      senders: [aline@contato.binaryxz.com]
+      reply_to: ""                  # vazio = respostas voltam para o remetente; ou uma caixa do Zoho/Chatwoot
       company_name: Binary XZ
       physical_address: ""          # endereço da empresa no rodapé (obrigatório)
       signature: "Aline\nBinary XZ · software sob medida"
       brief_file: prompts/email_binary_br.md
       ai_effort: medium
       hours: "08:30-17:30"
-      warmup: {start: 10, step: 5, daily_max: 40}   # por remetente
-      hourly_max_per_sender: 8
-      min_gap_seconds: 240
+      warmup: {start: 50, step: 25, daily_max: 300}   # domínio novo: sobe aos poucos
+      hourly_max_per_sender: 60
       max_emails_per_contact_30d: 2
       max_bounce_rate: 0.03         # pausa o perfil acima disso (7 dias, mínimo 50 envios)
       max_complaint_rate: 0.001
-      skip_free_mail: true          # B2B: não manda prospecção para gmail/hotmail
-      skip_role_accounts: true
       fallback:                     # sai quando a IA falha ou o rascunho é reprovado
-        subject: "{{empresa}}: software sob medida em 90 dias"
+        subject: "Binary XZ: retomando nossa conversa"
         body: |
           Olá, {{primeiro_nome}}.
 
-          Sou a Aline, da Binary XZ. Desenvolvemos software sob medida (aplicativos, sistemas e automações)
-          com entrega até 10x mais rápida e cerca de 40% menos custo que um projeto tradicional.
+          Aqui é a Aline, da Binary XZ. Estou retomando a conversa que tivemos pelo WhatsApp sobre o
+          seu projeto. Desenvolvemos software sob medida (aplicativos, sistemas e automações), com
+          entrega até 10x mais rápida e cerca de 40% menos custo que um projeto tradicional.
 
-          Imagino que a {{empresa}} tenha processos que poderiam rodar com menos esforço manual. Se fizer
-          sentido, posso te mostrar em 20 minutos como costumamos fazer isso, no dia que for melhor para você.
-
-          Vale uma conversa?
+          Se ainda fizer sentido, posso te mostrar em 20 minutos como faríamos, no dia que for
+          melhor para você. É só responder este e-mail.
 
   # agentic_prospeccao_europa: fintechs IE/UK/DE. Conta 8 (Binary XZ - Ireland).
   # O modelo de permissão do WhatsApp já pede o consentimento para a chamada, mas o perfil
@@ -128,7 +121,7 @@ profiles:
       language: en
       from_name: Aline · Binary XZ
       transport: brevo
-      senders: [aline@news.binaryxz.com]
+      senders: [aline@contato.binaryxz.com]
       company_name: Binary XZ
       physical_address: ""
       signature: "Aline\nBinary XZ"
@@ -172,16 +165,15 @@ email_profiles:
       audience: newsletter
       from_name: Binary XZ
       transport: brevo
-      senders: [novidades@news.binaryxz.com]
+      senders: [novidades@contato.binaryxz.com]
       company_name: Binary XZ
       physical_address: ""
       signature: "Equipe Binary XZ"
       brief_file: prompts/email_newsletter.md
       consent:
         contact_attribute: newsletter_opt_in
-      warmup: {start: 50, step: 50, daily_max: 2000}
+      warmup: {start: 100, step: 100, daily_max: 2000}
       hourly_max_per_sender: 400
-      min_gap_seconds: 2
       max_emails_per_contact_30d: 4
       skip_free_mail: false
       skip_role_accounts: false

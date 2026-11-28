@@ -2,6 +2,19 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (8): e-mail simplificado, tudo pelo Brevo
+
+- Gabriel: "vamos fazer com sistemas mais simples nessa Brevo". Sem MTA próprio: todos os perfis saem
+  pela API do Brevo, de um subdomínio só, `contato.binaryxz.com` (ainda a criar e autenticar).
+- Como os termos do Brevo proíbem lista fria, o `binary_br` virou público `contacts` (só quem já
+  escreveu numa conversa do Chatwoot, ou CSV com `consentimento=sim`). `europa` = consentimento;
+  `newsletter` = inscritos. O código de SMTP próprio ficou, sem uso.
+- Novo `omnichannel email brevo [--criar-dominio] [--autenticar] [--criar-webhook]`: lê a conta, cria o
+  domínio, mostra os registros DNS pedidos e cria o webhook de eventos. Sessão sem chave do Brevo
+  (API responde 401). 42 testes passando.
+- Próximo: chave do Brevo no `.env`/segredo do ambiente → `email brevo --criar-dominio` (com OK) →
+  Gabriel cria o DNS → endereço físico no perfil → simulação com 5 contatos reais.
+
 ## 2026-11-28 (7): canal de e-mail em massa (código pronto, em dry-run)
 
 - Pedido do Gabriel: disparos de e-mail em massa com alta credibilidade. Respostas dele: subdomínio

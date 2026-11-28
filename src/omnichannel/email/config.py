@@ -6,8 +6,9 @@ perfil em `config/profiles.yaml` (conta do Chatwoot, horário e idioma são herd
 Transportes (por onde o e-mail sai) são independentes entre si, e cada remetente aponta para um:
 - `smtp`: qualquer servidor SMTP. Servidor próprio (KumoMTA, Postal, Haraka) ou caixa postal.
   Definido por `EMAIL_SMTP_<NOME>=smtp+starttls://usuario:senha@host:587` (ou `smtps://...:465`).
-- `brevo`: API transacional do Brevo (`EMAIL_BREVO_API_KEY`). Só para público com consentimento
-  ou opt-in: os termos do Brevo proíbem listas frias.
+- `brevo` (padrão): API transacional do Brevo (`EMAIL_BREVO_API_KEY`). Públicos `contacts` (quem já
+  falou com a Binary XZ), `consent` e `newsletter`. Os termos do Brevo proíbem lista fria: o público
+  `cold` só sai por SMTP próprio.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from urllib.parse import unquote, urlparse
 import yaml
 
 MODES = ("off", "dry-run", "on")
-AUDIENCES = ("cold", "consent", "newsletter")
+AUDIENCES = ("contacts", "consent", "newsletter", "cold")
 
 
 def _env(name: str, default: str = "") -> str:
@@ -154,7 +155,7 @@ class EmailProfile:
 
 def _profile(name: str, raw: dict[str, Any], email: dict[str, Any]) -> EmailProfile:
     cw = raw.get("chatwoot") or {}
-    audience = str(email.get("audience", "cold"))
+    audience = str(email.get("audience", "contacts"))
     if audience not in AUDIENCES:
         raise ValueError(f"perfil {name}: email.audience deve ser um de {AUDIENCES}")
     default_name = str(email.get("from_name") or "")
@@ -188,8 +189,8 @@ def _profile(name: str, raw: dict[str, Any], email: dict[str, Any]) -> EmailProf
         ai_effort=str(email.get("ai_effort") or "medium"),
         warmup=Warmup(start=int(warm.get("start", 15)), step=int(warm.get("step", 5)),
                       daily_max=int(warm.get("daily_max", 50))),
-        hourly_max_per_sender=int(email.get("hourly_max_per_sender", 12)),
-        min_gap_seconds=int(email.get("min_gap_seconds", 120)),
+        hourly_max_per_sender=int(email.get("hourly_max_per_sender", 60)),
+        min_gap_seconds=int(email.get("min_gap_seconds", 0)),
         max_bounce_rate=float(email.get("max_bounce_rate", 0.03)),
         max_complaint_rate=float(email.get("max_complaint_rate", 0.001)),
         min_sample=int(email.get("min_sample", 50)),

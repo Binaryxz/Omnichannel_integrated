@@ -92,6 +92,8 @@ def cmd_email(voice: VoiceService, args) -> int:
                     problems += not ok
                     print(f"      {'ok ' if ok else '!! '}{line}")
         return 1 if problems else 0
+    if args.ecmd == "brevo":
+        return cmd_brevo(email, args)
     if args.ecmd == "campanha":
         if bool(args.etiqueta) == bool(args.csv):
             print("Use --etiqueta (conversas do Chatwoot) ou --csv (lista), um dos dois.")
@@ -127,6 +129,57 @@ def cmd_email(voice: VoiceService, args) -> int:
         print(f"{args.endereco} na lista de supressão")
         return 0
     return 2
+
+
+def cmd_brevo(email, args) -> int:
+    """Situação da conta do Brevo; com --criar-dominio / --criar-webhook, configura (mudança externa)."""
+    from .email.transports import BrevoAdmin, dns_records
+    s = email.settings
+    brevo = BrevoAdmin(s.brevo_api_url, s.brevo_api_key)
+    try:
+        acc = brevo.account()
+    except Exception as exc:
+        print(f"Brevo inacessível: {exc}\n(cadastre EMAIL_BREVO_API_KEY no .env do servidor ou como segredo de rede "
+              "do ambiente para api.brevo.com)")
+        return 1
+    plans = ", ".join(f"{p.get('type')} {p.get('credits', '')}".strip() for p in acc.get("plan") or [])
+    print(f"Conta Brevo: {acc.get('companyName', '?')} · plano {plans or '?'}")
+    wanted = sorted({snd.domain for p in email.profiles.items for snd in p.senders if snd.transport == "brevo"})
+    have = {d.get("domain_name"): d for d in brevo.domains()}
+    problems = 0
+    for name in wanted:
+        if name not in have and args.criar_dominio:
+            brevo.create_domain(name)
+            print(f"- {name}: criado no Brevo")
+            have[name] = {"domain_name": name}
+        if name not in have:
+            problems += 1
+            print(f"- {name}: NÃO está no Brevo (rode com --criar-dominio)")
+            continue
+        info = brevo.domain(name)
+        ok = bool(info.get("authenticated")) and bool(info.get("verified"))
+        if not ok and args.autenticar:
+            try:
+                brevo.authenticate_domain(name)
+                info = brevo.domain(name)
+                ok = bool(info.get("authenticated")) and bool(info.get("verified"))
+            except Exception as exc:
+                print(f"    autenticação ainda não passou: {exc}")
+        problems += not ok
+        print(f"- {name}: {'autenticado' if ok else 'falta autenticar'}")
+        for kind, host, value, state in dns_records(info):
+            print(f"    [{state}] {kind} {host} = {value}")
+    url = f"{s.public_url}/webhooks/email/brevo?token={s.webhook_token}" if s.public_url and s.webhook_token else ""
+    hooks = [h for h in brevo.webhooks() if "/webhooks/email/brevo" in str(h.get("url", ""))]
+    if not hooks and args.criar_webhook:
+        if not url:
+            print("webhook: faltam EMAIL_PUBLIC_URL e EMAIL_WEBHOOK_TOKEN")
+            return 1
+        brevo.create_webhook(url)
+        hooks = [{"url": url}]
+    print(f"Webhook de eventos: {'ok' if hooks else 'falta (rode com --criar-webhook)'}")
+    problems += not hooks
+    return 1 if problems else 0
 
 
 def cmd_check(service: VoiceService) -> int:
@@ -250,6 +303,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--campanha", type=int)
         p.add_argument("--limite", type=int, default=30 if name == "fila" else 5)
     e.add_parser("rodar", help="processa a fila uma vez")
+    p = e.add_parser("brevo", help="conta, domínio de envio (DNS pedido) e webhook no Brevo")
+    p.add_argument("--criar-dominio", action="store_true", help="cria no Brevo os domínios dos remetentes")
+    p.add_argument("--autenticar", action="store_true", help="pede ao Brevo para conferir o DNS")
+    p.add_argument("--criar-webhook", action="store_true", help="cria o webhook de bounces/spam/descadastro")
     p = e.add_parser("retomar", help="tira o perfil da pausa automática")
     p.add_argument("--perfil", required=True)
     p = e.add_parser("descadastrar", help="põe um endereço na lista de supressão")

@@ -4,33 +4,23 @@ Canal de e-mail do plugin: campanha → fila → regras → texto escrito pela I
 envio pelo remetente da vez → bounces, reclamações e descadastros voltam e bloqueiam novos envios.
 O resultado aparece na conversa do Chatwoot (nota privada e etiquetas), como nas ligações.
 
-## Decisão: por onde o e-mail sai
+## Decisão: tudo pelo Brevo (28/11, Gabriel: "sistemas mais simples")
 
-O Gabriel pediu "o melhor, descentralizado, sem permissão de terceiros e com credibilidade".
+- Todos os perfis saem pela **API transacional do Brevo**, de um subdomínio só:
+  **`contato.binaryxz.com`**, autenticado no Brevo (DKIM do Brevo + código de verificação + DMARC).
+  Sem servidor próprio, sem IP para aquecer. O Brevo cuida da entrega e o plugin cuida das regras.
+- O domínio raiz `binaryxz.com` (Zoho, e-mail do dia a dia) não é usado em disparos.
+- **Lista fria não entra.** Os termos do Brevo proíbem lista comprada ou raspada e suspendem a conta.
+  É a mesma conta que verifica o `binaryxz.com` e recebe os relatórios DMARC. Por isso, os públicos são:
 
-- **Não existe rede descentralizada de e-mail que chegue à caixa de entrada do Gmail ou do Outlook.**
-  Projetos como Dmail e EtherMail só falam entre si. Quem decide se o e-mail chega é o provedor de
-  quem recebe, e ele olha SPF, DKIM, DMARC e a reputação do domínio e do IP.
-- **Sem permissão de terceiros = servidor de envio próprio (MTA).** Provedores como Brevo, MailerSend
-  e SES proíbem lista fria nos termos de uso e suspendem a conta. Um MTA próprio (recomendado:
-  **KumoMTA**, código aberto, feito para volume, com aquecimento e limites por provedor; alternativa
-  mais simples: **Postal**) num servidor com IP fixo, porta 25 liberada e DNS reverso (PTR) não
-  depende da aprovação de ninguém. A reputação passa a ser 100% do domínio e do IP de vocês.
-  Nuvens descentralizadas (ex.: Flux) não servem para isso: IP muda, não há PTR e a porta 25 costuma
-  ser bloqueada.
-- **Descentralizado na prática = vários remetentes e transportes independentes.** Cada perfil tem
-  vários remetentes; cada remetente aponta para um transporte (MTA próprio, outro MTA, uma caixa
-  postal, o Brevo). O plugin reveza entre eles, respeita o limite de cada um, e se um falhar o
-  próximo assume. Nenhum fornecedor sozinho para os envios.
-- **Fluxos separados por tipo de público** (reputação de um não contamina o outro):
+| Perfil | Público | Quem recebe |
+|---|---|---|
+| `binary_br` | `contacts` | quem já escreveu para a Binary XZ numa conversa do Chatwoot (ou CSV com `consentimento=sim`) |
+| `europa` | `consent` | só com consentimento explícito (etiqueta `email-ok` ou atributo `email_consent`) |
+| `newsletter` | `newsletter` | só inscritos (atributo `newsletter_opt_in`) |
 
-| Perfil | Público | Subdomínio | Transporte |
-|---|---|---|---|
-| `binary_br` | prospecção fria BR (B2B) | `contato.binaryxz.com` | MTA próprio (SMTP) |
-| `europa` | só com consentimento explícito | `news.binaryxz.com` | Brevo (já verificado no domínio) |
-| `newsletter` | inscritos (opt-in) | `news.binaryxz.com` | Brevo |
-
-  O e-mail do dia a dia continua no domínio raiz (`binaryxz.com`, Zoho) e não é usado em disparos.
+- O código ainda sabe enviar por SMTP próprio (público `cold`), caso um dia vocês queiram prospecção
+  fria. Hoje não é usado, e o público `cold` nunca sai pelo Brevo.
 
 ## O que o código garante
 
@@ -40,8 +30,8 @@ O Gabriel pediu "o melhor, descentralizado, sem permissão de terceiros e com cr
   `nao_enviar_email`/`email_opt_out`, consentimento nos públicos `consent`/`newsletter`, no máximo N
   e-mails por contato em 30 dias (entre campanhas), validação do endereço (sintaxe, descartável,
   webmail pessoal e caixa de função na prospecção, MX do domínio).
-- Ritmo: horário e dias do perfil, aquecimento por remetente (ex.: 10/dia subindo 5 por dia até 40),
-  teto por hora, intervalo mínimo com variação aleatória, um envio por remetente por ciclo.
+- Ritmo: horário e dias do perfil, aquecimento por remetente (ex.: 50/dia subindo 25 por dia até 300),
+  teto por hora (`hourly_max_per_sender`) e intervalo mínimo opcional (`min_gap_seconds`, 0 no Brevo).
 - **Pausa automática** do perfil se bounce > 3% ou reclamação > 0,1% (7 dias, a partir de 50 envios).
   Retomar: `omnichannel email retomar --perfil X`, depois de entender a causa.
 - Mensagem: texto puro + HTML leve, sem imagens remotas, sem pixel de abertura, sem link no corpo,
@@ -54,7 +44,8 @@ O Gabriel pediu "o melhor, descentralizado, sem permissão de terceiros e com cr
   revisão automática (tamanho, links, caixa alta, palavras de spam, "reunião confirmada"). Se reprovar
   ou a IA falhar, sai o modelo de reserva do perfil (`email.fallback`), escrito por uma pessoa.
   Se a IA perceber no histórico que a pessoa não quer contato, o envio é bloqueado.
-- Prospecção fria nunca sai pelo Brevo (o código recusa o remetente).
+- Público `contacts`: só sai para quem escreveu na conversa (mensagem do contato, não nota interna).
+- Prospecção fria (`cold`) nunca sai pelo Brevo (o código recusa o remetente).
 - Bounce permanente, reclamação ou descadastro: endereço suprimido para sempre, e-mails na fila para
   ele cancelados, etiqueta e nota na conversa.
 
@@ -62,6 +53,7 @@ O Gabriel pediu "o melhor, descentralizado, sem permissão de terceiros e com cr
 
 ```bash
 omnichannel email check                      # configuração, remetentes, aquecimento, DNS
+omnichannel email brevo                      # conta, domínio e DNS pedido pelo Brevo, webhook
 omnichannel email campanha --perfil binary_br --nome fintechs-dez --csv lista.csv --brief "..."
 omnichannel email campanha --perfil binary_br --nome retorno-whatsapp --etiqueta prospect
 omnichannel email fila
@@ -75,39 +67,32 @@ omnichannel email descadastrar --endereco x@empresa.com
   `{"profile", "campaign", "conversation_id"+"account_id"}` ou `{"profile", "email", "name", "context"}`.
 - CSV: colunas `email`, `nome`, `empresa` e qualquer outra (`cargo`, `site`, `segmento`...), que vão
   para a IA. Nos públicos com consentimento, a coluna `consentimento` precisa ser `sim`.
-- Webhooks de eventos: Brevo → `https://SERVIDOR/webhooks/email/brevo?token=EMAIL_WEBHOOK_TOKEN`
-  (eventos: hard_bounce, soft_bounce, spam, unsubscribed, invalid_email, blocked);
-  KumoMTA (log hook) → `https://SERVIDOR/webhooks/email/mta?token=...` (registre o cabeçalho Message-ID).
+- Webhook de eventos do Brevo: `https://SERVIDOR/webhooks/email/brevo?token=EMAIL_WEBHOOK_TOKEN`
+  (bounce, spam, bloqueio, inválido, descadastro). `omnichannel email brevo --criar-webhook` cria.
 
-## Infraestrutura a montar (pendente)
+## Passo a passo para ligar (pendente)
 
-1. **Servidor do MTA** (prospecção): VPS com IP fixo dedicado e porta 25 de saída liberada (ex.:
-   Hetzner ou OVH, após pedido de liberação), PTR do IP → `mta.binaryxz.com`. Instalar KumoMTA com
-   DKIM 2048 bits para `contato.binaryxz.com`, SMTP de submissão autenticado na 587 (é o
-   `EMAIL_SMTP_MTA` do `.env`) e log hook de bounces para o webhook acima.
-2. **DNS de `contato.binaryxz.com`** (o Gabriel cria no provedor de DNS):
-   - `A mta.binaryxz.com → IP do servidor` (e o PTR no painel da VPS);
-   - `TXT contato.binaryxz.com "v=spf1 ip4:IP_DO_SERVIDOR -all"`;
-   - `TXT <seletor>._domainkey.contato.binaryxz.com "v=DKIM1; k=rsa; p=..."` (chave gerada no MTA);
-   - `TXT _dmarc.contato.binaryxz.com "v=DMARC1; p=quarantine; adkim=s; aspf=s; rua=mailto:rua@dmarc.brevo.com"`;
-   - `MX contato.binaryxz.com` para receber respostas e bounces, ou `reply_to` apontando para uma caixa
-     do Zoho/Chatwoot (respostas precisam chegar a uma pessoa).
-3. **`news.binaryxz.com` no Brevo**: autenticar o subdomínio no painel (o Brevo mostra os registros
-   DKIM e o código de verificação), SPF `include:spf.brevo.com`, DMARC próprio. Desligar rastreamento de
-   abertura e clique na conta (piora a entrega).
-4. **Domínio raiz**: o DMARC de `binaryxz.com` está em `p=none`. Depois de 2 a 4 semanas de relatórios
-   limpos, subir para `p=quarantine` e depois `p=reject`.
-5. **Monitoramento**: cadastrar os subdomínios no Google Postmaster Tools e no Microsoft SNDS.
-6. **Aquecimento**: só para endereços que já falaram com a Binary XZ, ou que respondem, nas 2
-   primeiras semanas. Volume baixo e constante. Fria em escala só depois de a reputação aparecer
-   como "alta" no Postmaster.
-7. **No `.env` do servidor**: `EMAIL_PUBLIC_URL`, `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_WEBHOOK_TOKEN`,
-   `EMAIL_SMTP_MTA`, `EMAIL_BREVO_API_KEY`, `ANTHROPIC_API_KEY`; no perfil, `physical_address`.
+1. **Chave do Brevo**: Brevo → SMTP & API → API Keys. Cadastrar como `EMAIL_BREVO_API_KEY` no `.env` do
+   servidor (ou como segredo de rede do ambiente para `api.brevo.com`). Nunca colar no chat.
+2. **Domínio**: `omnichannel email brevo --criar-dominio` cria `contato.binaryxz.com` no Brevo e lista os
+   registros DNS que ele pede (código `brevo-code`, DKIM e DMARC). O Gabriel cria esses registros no
+   provedor de DNS do `binaryxz.com`; depois `omnichannel email brevo --autenticar`. Sugestão de DMARC do
+   subdomínio: `_dmarc.contato.binaryxz.com TXT "v=DMARC1; p=quarantine; adkim=s; aspf=s;
+   rua=mailto:rua@dmarc.brevo.com"`.
+3. **Conta do Brevo**: desligar o rastreamento de abertura e clique nos e-mails transacionais (o link
+   reescrito e o pixel pioram a entrega). Conferir se o plano tem volume para as campanhas.
+4. **Servidor do plugin** com URL pública (`EMAIL_PUBLIC_URL`), `EMAIL_UNSUBSCRIBE_SECRET`,
+   `EMAIL_WEBHOOK_TOKEN`, `ANTHROPIC_API_KEY`; depois `omnichannel email brevo --criar-webhook`.
+5. **Perfil**: `physical_address` (endereço da empresa no rodapé), revisar `prompts/email_*.md` e o
+   modelo de reserva; `enabled: true`.
+6. **Teste**: `EMAIL_MODE=dry-run` com 5 contatos reais e leitura em `omnichannel email previa`;
+   primeiro envio real (`EMAIL_MODE=on`) só para endereços do Gabriel.
+7. **Depois**: Google Postmaster Tools para `contato.binaryxz.com`; DMARC do raiz de `p=none` para
+   `quarantine` quando os relatórios estiverem limpos.
 
 ## Lei e boas práticas
 
-- **Brasil (LGPD)**: prospecção B2B pode se apoiar em legítimo interesse, desde que o contato seja
-  profissional e pertinente ao cargo, a origem dos dados seja lícita, haja identificação clara e opção
-  de sair em todo e-mail, e o descadastro seja respeitado para sempre. Não comprar lista "de mercado".
+- **Brasil (LGPD)**: retorno para quem procurou a Binary XZ se apoia em legítimo interesse, com
+  identificação clara, opção de sair em todo e-mail e descadastro respeitado para sempre.
 - **Europa (GDPR/ePrivacy)**: só com consentimento explícito (regra do perfil `europa`).
 - **Newsletter**: só inscritos, com registro de quando e onde a pessoa se inscreveu.
