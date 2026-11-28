@@ -16,6 +16,9 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   mensagens de marketing para esse usuário)**. Permissão continua `no_permission`.
   Caminho: o número de teste manda "oi" para a NewSales3 (+55 11 97968-5601), abrindo a janela de
   24 h; aí o pedido de permissão vai como mensagem interativa (sem modelo, sem esse limite).
+- Atualização: o "oi" abriu a janela, o pedido foi como mensagem interativa
+  (`type: interactive`, `interactive.type: call_permission_request`) e o Gabriel aceitou.
+  Permissão **permanent**; `start_call` liberado (até 100 por dia).
 - Mesmo com permissão, **ninguém fala na ligação ainda**: falta importar o número na ElevenLabs
   (IA) ou a licença Enterprise do Chatwoot (humano).
 
