@@ -24,6 +24,10 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   atendidas pela IA, mensagens continuam desligadas). Mesmo assim, erro 138038 de novo.
 - Ligações que falharam (para o suporte da ElevenLabs): conv_8301m8hjt23fe0z8dbmqnn92hfb8,
   conv_1701m8hk0rxjf0b8p51sm4hxym6p, conv_5601m8hk319sewe9na5exkv7zn2s.
+- Gabriel reimportou a conta na ElevenLabs: mesmo business_account_id (1495326749480007), mesma
+  falha 138038 (conv_9001m8hkmrebfadst8h100qhg0pj). Próximo: chamado no suporte da ElevenLabs.
+  Alternativa sem ElevenLabs: conector de voz próprio com a Calling API da Meta (precisa de app Meta
+  com webhook "calls" próprio, servidor público com WebRTC e o pipeline de voz).
 - Detalhe estranho: a ElevenLabs mostra business_account_id 1495326749480007 (inscrito o app
   "ElevenLabs Agents"); o Chatwoot usa 1358750909221624 (app "chatwoot") para o mesmo número.
 
