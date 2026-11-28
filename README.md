@@ -1,9 +1,14 @@
 # Omnichannel Integrated
 
 Plugin que dá novos canais de contato aos agentes da Binary XZ (`agent_monitor`,
-`agent_monitor_core`, `agentic_prospeccao_europa`...). O primeiro canal são as **ligações**: o
-pedido sai do **Chatwoot**, a ligação é feita por um agente de voz da **ElevenLabs** e o resultado
-volta para a mesma conversa do Chatwoot. Depois vêm LinkedIn e e-mail, no mesmo formato.
+`agent_monitor_core`, `agentic_prospeccao_europa`...), a partir do **Chatwoot self-hosted**
+(`chat.binaryxz.com`). O primeiro canal é a **ligação pelo WhatsApp**: o pedido sai da conversa do
+Chatwoot, o número da própria caixa (WhatsApp Cloud API) liga para o contato, um agente de voz da
+**ElevenLabs** conversa, e o resultado volta para a mesma conversa. Depois vêm LinkedIn e e-mail.
+
+Pelo WhatsApp, a empresa só liga para quem deu permissão. Se ainda não deu, o contato recebe o
+modelo de pedido de permissão (`permissao_ligacao_v1` na NewSales3) e a ligação sai quando ele
+aceitar. Situação de cada número: `omnichannel whatsapp`.
 
 ## Como funciona
 
@@ -11,7 +16,7 @@ volta para a mesma conversa do Chatwoot. Depois vêm LinkedIn e e-mail, no mesmo
 Chatwoot (etiqueta "ligar", nota "/ligar ..." ou POST /calls de um agente)
    │ webhook
    ▼
-omnichannel serve ── fila + regras ──▶ ElevenLabs (Twilio ou SIP) ──▶ cliente atende
+omnichannel serve ── fila + regras ──▶ ElevenLabs ── WhatsApp (número da caixa) ──▶ cliente atende
    ▲                                          │
    └────── webhook pós-ligação (assinado) ◀────┘
    │
@@ -52,8 +57,11 @@ roda os testes e o `omnichannel check`.
 
 ## Configuração, passo a passo
 
-1. **Telefonia.** Um número Twilio ou um tronco SIP. Importe o número no painel da ElevenLabs
-   (Agents → Phone numbers) e copie o `phone_number_id` para o perfil.
+1. **Número WhatsApp.** No perfil, `whatsapp.numbers` liga cada caixa ao `phone_number_id` da Meta.
+   Confira com `omnichannel whatsapp`: chamadas `ENABLED` e modelo de permissão aprovado
+   (`--ativar` liga as chamadas). Importe a conta WhatsApp no painel da ElevenLabs
+   (Agents → WhatsApp → Import) e cadastre uma forma de pagamento na WABA. (Twilio/SIP continuam
+   possíveis com `telephony: twilio|sip` e `phone_number_id`.)
 2. **Agente de voz.** Crie o agente no painel da ElevenLabs com o texto de `prompts/<perfil>.md`,
    cadastre as variáveis dinâmicas e a coleta de dados (`interesse`, `email`, `periodo_reuniao`,
    `nao_ligar`...). Copie o `agent_id` para o perfil.
@@ -78,6 +86,7 @@ omnichannel ligar --conta 2 --conversa 12345 --motivo "pediu ligação"
 omnichannel disparar --conta 2 --etiqueta campanha-dezembro --motivo "oferta de dezembro" --limite 50
 omnichannel fila                       # últimas ligações
 omnichannel rodar-fila                 # processa a fila uma vez (cron, se não usar o serve)
+omnichannel whatsapp [--ativar]        # chamadas na Meta e modelo de permissão de cada número
 ```
 
 Docker:
@@ -102,8 +111,8 @@ request_call(account_id=2, conversation_id=12345, reason="lead pediu ligação")
 
 | Perfil | Agente | Chatwoot | Situação |
 |---|---|---|---|
-| `binary_br` | agent_monitor | conta 2, caixas 66, 107, 58 | ligado; falta agente e número na ElevenLabs |
-| `europa` | agentic_prospeccao_europa | conta 8, caixa 101 | desligado; exige consentimento para voz |
+| `binary_br` | agent_monitor | conta 2, caixas 107 (pronta na Meta) e 66 | ligado; falta o agente de voz e importar o número na ElevenLabs |
+| `europa` | agentic_prospeccao_europa | conta 8, caixa 101 | desligado; falta modelo de permissão e ativar chamadas |
 | `core` | agent_monitor_core | conta 1 | desligado: a regra atual é só WhatsApp e e-mail |
 
 ## Testes

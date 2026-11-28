@@ -230,6 +230,41 @@ def test_server_endpoints(env):
 def test_example_profiles_load():
     profiles = load_profiles("config/profiles.example.yaml")
     assert profiles.resolve(2, 66).name == "binary_br"
+    br = profiles.get("binary_br")
+    assert br.telephony == "whatsapp" and br.caller_id(107) == "1177079652165138"
     assert profiles.resolve(2, 59) is None  # caixa new fica de fora
     assert profiles.get("europa").consent.required
     assert not profiles.get("core").enabled
+
+
+def test_whatsapp_call_uses_inbox_number_and_permission_template(env):
+    profile = make_profile(telephony="whatsapp", phone_number_id="", whatsapp_numbers={66: "6641"},
+                           permission_template="permissao_ligacao_v1")
+    service, cw, provider, _ = env(profiles=[profile])
+    cw.add(10, labels=["ligar"], inbox_id=66)
+    cw.add(11, labels=["ligar"], inbox_id=107)  # caixa sem número no perfil
+    assert service.request_call(2, 10)["status"] == "calling"
+    req = provider.calls[0]
+    assert req.phone_number_id == "6641" and req.permission_template == "permissao_ligacao_v1"
+    assert "pelo WhatsApp" in cw.notes[-1][1]
+    assert service.request_call(2, 11)["status"] == "blocked"
+
+
+def test_elevenlabs_whatsapp_body():
+    import httpx
+    from omnichannel.voice.base import CallRequest
+    from omnichannel.voice.elevenlabs import ElevenLabs
+    seen = {}
+
+    def handler(request):
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"success": True, "conversation_id": "c9"})
+
+    el = ElevenLabs("https://el.test", "k", transport=httpx.MockTransport(handler))
+    started = el.start_call(CallRequest(agent_id="a", phone_number_id="p", telephony="whatsapp",
+                                        to_number="+5511999990000", variables={"nome": "M"},
+                                        permission_template="t", template_language="pt_BR"))
+    assert started.provider_call_id == "c9" and seen["path"] == "/v1/convai/whatsapp/outbound-call"
+    assert seen["body"]["whatsapp_user_id"] == "5511999990000"
+    assert seen["body"]["whatsapp_call_permission_request_template_name"] == "t"

@@ -1,7 +1,8 @@
 # Copie para config/profiles.yaml e ajuste. Um perfil = um agente (repositório) que pode ligar.
-# Ids do Chatwoot: a conta aparece na URL do painel (/app/accounts/ID); a caixa, em
-# Configurações > Caixas de entrada. agent_id e phone_number_id vêm do painel da ElevenLabs
-# (ou das variáveis ELEVENLABS_AGENT_ID_<PERFIL> e ELEVENLABS_PHONE_NUMBER_ID_<PERFIL>).
+# Chatwoot self-hosted: https://chat.binaryxz.com (v4.19.1). Conta = /app/accounts/ID na URL.
+# Ligação pelo WhatsApp: o número da caixa (WhatsApp Cloud API) liga para o contato. Só caixas
+# Channel::Whatsapp (whatsapp_cloud) servem; caixas Channel::Api não ligam.
+# Tokens NUNCA aqui: só no .env (META_TOKEN_BM1, META_TOKEN_BM2, CHATWOOT_API_TOKEN).
 
 labels:
   trigger: ligar                    # quem colocar esta etiqueta na conversa pede a ligação
@@ -13,16 +14,22 @@ labels:
   do_not_call: nao-ligar            # nunca liga para conversas com esta etiqueta
 
 profiles:
-  # agent_monitor: prospecção Binary XZ no Brasil (roteiro da Aline). Conta 2, caixas oficiais.
+  # agent_monitor: prospecção Binary XZ no Brasil (roteiro da Aline). Conta 2.
   binary_br:
     enabled: true
     chatwoot:
       account_id: 2
-      inbox_ids: [66, 107, 58]      # a caixa new (59) é do Gabriel: fica de fora
+      inbox_ids: [107, 66]          # NewSales3 e NovoSales (a caixa new, 59, é do Gabriel)
     elevenlabs:
-      agent_id: ""
-      phone_number_id: ""
-      telephony: twilio             # twilio ou sip
+      agent_id: ""                  # agente de voz criado com prompts/binary_br.md
+      telephony: whatsapp
+    whatsapp:
+      meta_token_env: META_TOKEN_BM1
+      permission_template: permissao_ligacao_v1   # aprovado na WABA da NewSales3
+      template_language: pt_BR
+      numbers:                      # caixa do Chatwoot: phone_number_id da Meta
+        107: "1177079652165138"     # NewSales3 +55 11 97968-5601 · WABA 1358750909221624 · chamadas ENABLED
+        66: "664124540113729"       # NovoSales +55 11 94043-8453 · WABA 2697525993775574 · chamadas NOT_SET, sem modelo
     language: pt
     timezone: America/Sao_Paulo
     business_hours: "10:00-18:00"
@@ -36,8 +43,9 @@ profiles:
       empresa_nossa: Binary XZ
       atendente: Aline
 
-  # agentic_prospeccao_europa: fintechs IE/UK/DE. Só liga com consentimento explícito para ligação
-  # (o opt-in de WhatsApp não vale para voz). B2B no Reino Unido: conferir TPS/CTPS antes.
+  # agentic_prospeccao_europa: fintechs IE/UK/DE. Conta 8 (Binary XZ - Ireland).
+  # O modelo de permissão do WhatsApp já pede o consentimento para a chamada, mas o perfil
+  # também exige a etiqueta call-ok (o lead aceitou conversa por voz).
   europa:
     enabled: false
     chatwoot:
@@ -45,8 +53,13 @@ profiles:
       inbox_ids: [101]
     elevenlabs:
       agent_id: ""
-      phone_number_id: ""
-      telephony: twilio
+      telephony: whatsapp
+    whatsapp:
+      meta_token_env: META_TOKEN_BM2
+      permission_template: ""       # criar: bxz_eu_call_permission_en (componente CALL_PERMISSION_REQUEST)
+      template_language: en
+      numbers:
+        101: "795044843696437"      # Sales +353 89 977 5363 · WABA 1138303241060350 · chamadas NOT_SET
     language: en
     timezone: Europe/Dublin
     business_hours: "09:30-17:30"
@@ -62,8 +75,8 @@ profiles:
       empresa_nossa: Binary XZ
       atendente: Aline
 
-  # agent_monitor_core: hoje a regra do repositório é "sem reunião, atendimento só por WhatsApp e
-  # e-mail" e os leads ficam no Wati. Desligado até essa regra mudar.
+  # agent_monitor_core: a regra do repositório hoje é "sem reunião, atendimento só por WhatsApp
+  # e e-mail" e os leads ficam no Wati. Desligado até essa regra mudar.
   core:
     enabled: false
     chatwoot:
@@ -71,8 +84,10 @@ profiles:
       inbox_ids: []
     elevenlabs:
       agent_id: ""
-      phone_number_id: ""
-      telephony: twilio
+      telephony: whatsapp
+    whatsapp:
+      permission_template: ""
+      numbers: {}
     language: pt
     timezone: America/Sao_Paulo
     business_hours: "09:00-18:00"

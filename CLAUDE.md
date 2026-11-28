@@ -1,60 +1,79 @@
 # Omnichannel Integrated · memória para qualquer Claude
 
 Responda sempre em português do Brasil. Este repositório é o **plugin omnichannel** dos agentes da
-Binary XZ: dá a cada agente novos canais de contato, sem mexer no núcleo de cada um.
-Ordem combinada com o usuário (Gabriel): **1. ligações pelo Chatwoot** (feito, em teste) →
-**2. LinkedIn** → **3. e-mail**.
+Binary XZ (Gabriel Santos, vendas). Ele dá novos canais de contato aos agentes sem mexer no núcleo
+de cada um, sempre a partir do **Chatwoot self-hosted** (`https://chat.binaryxz.com`).
+
+Ordem combinada com o Gabriel:
+1. **Ligação pelo WhatsApp, a partir do Chatwoot** (em andamento: ver `docs/ESTADO.md`);
+2. LinkedIn;
+3. e-mail.
+
+O objetivo é **ligar pelo WhatsApp** usando o número da caixa do Chatwoot (WhatsApp Cloud API da
+Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no código.
 
 ## Quando o usuário disser "start"
 
-1. Rode `bash start.sh`. Ele cria o `.venv`, instala o pacote, cria `.env` e
-   `config/profiles.yaml` a partir dos exemplos (se não existirem), roda os testes e o
-   `omnichannel check` (ElevenLabs, Chatwoot e perfis).
-2. Leia, nesta ordem: `docs/ESTADO.md` (onde paramos, decisões e pendências), `README.md`
-   (como funciona) e `config/profiles.yaml`.
-3. Se os repositórios dos agentes não estiverem na sessão, peça para anexá-los (ou use a
-   ferramenta de adicionar repositório): `Binaryxz/agent_monitor`, `Binaryxz/agent_monitor_core`,
-   `Binaryxz/Agentic_Prospeccao_europa` e `Binaryxz/Agent` (vazio por enquanto).
-4. Mande ao usuário um resumo curto: o que o `check` mostrou, o que está pendente em
-   `docs/ESTADO.md` e qual é o próximo passo sugerido. Não comece nada grande sem o OK dele.
-5. No fim da sessão, atualize `docs/ESTADO.md` (o que mudou, decisões novas, pendências) e faça
-   commit. O container é descartável: o que não estiver no Git se perde.
+1. Rode `bash start.sh`: cria o `.venv`, instala, cria `.env` e `config/profiles.yaml` a partir
+   dos exemplos (se faltarem), roda os testes, o `omnichannel check` e o `omnichannel whatsapp`
+   (chamadas na Meta e modelo de permissão de cada número).
+2. Leia `docs/ESTADO.md` (onde paramos, fatos medidos, decisões, pendências) e depois o `README.md`.
+3. Tokens: nunca peça para colar no chat. Se faltar, peça para o Gabriel cadastrar como segredo de
+   rede do ambiente (Chatwoot: host `chat.binaryxz.com`, cabeçalho `api_access_token`; Meta:
+   `graph.facebook.com`) ou preencher o `.env` do servidor. O `.env` nunca vai para o Git.
+   Se `chat.binaryxz.com` estiver bloqueado na rede da sessão, peça para liberar o host.
+4. Se os repositórios dos agentes não estiverem na sessão, anexe-os: `Binaryxz/agent_monitor`,
+   `Binaryxz/agent_monitor_core`, `Binaryxz/Agentic_Prospeccao_europa` e `Binaryxz/Agent` (vazio).
+5. Mande ao Gabriel um resumo curto: o que o `check` e o `whatsapp` mostraram, as pendências e o
+   próximo passo sugerido. Não comece nada grande sem o OK dele.
+6. No fim da sessão: atualize `docs/ESTADO.md` e faça commit. O container é descartável.
+
+## Infraestrutura (medida em 28/11/2026)
+
+- Chatwoot self-hosted v4.19.1. Conta 2 = Binary XZ Brasil; conta 8 = Binary XZ - Ireland.
+- Caixas WhatsApp Cloud (as únicas que podem ligar):
+
+| Conta | Caixa | Nome | Número | phone_number_id | WABA | BM |
+|---|---|---|---|---|---|---|
+| 2 | 107 | NewSales3 | +55 11 97968-5601 | 1177079652165138 | 1358750909221624 | BM1 |
+| 2 | 66 | NovoSales | +55 11 94043-8453 | 664124540113729 | 2697525993775574 | BM1 |
+| 2 | 106 | NewSales-desativada | +55 12 98250-1968 | 603512272854669 | 1853159628561211 | ? |
+| 8 | 101 | Sales | +353 89 977 5363 | 795044843696437 | 1138303241060350 | BM2 |
+
+- As demais caixas da conta 2 (58 newsales, 59 new, 105 Aline etc.) são `Channel::Api`: não ligam.
+- BM1 = token de usuário do sistema "whatsapp" (é o mesmo que a sessão já injeta em
+  `graph.facebook.com`). BM2 = outro usuário do sistema, dono da WABA da Europa.
 
 ## Mapa do código
 
-- `src/omnichannel/config.py`: variáveis de ambiente + perfis (`config/profiles.yaml`). Um perfil
-  = um agente: conta/caixas do Chatwoot, agente e número da ElevenLabs, idioma, horário,
-  países permitidos, tentativas e consentimento.
-- `src/omnichannel/service.py`: o fluxo. Pedido → fila → regras → ligação → resultado no Chatwoot.
-- `src/omnichannel/policy.py`: bloqueios (nao-ligar, sem telefone, país, consentimento,
-  tentativas) e janela de horário.
+- `src/omnichannel/config.py`: `.env` + perfis (`config/profiles.yaml`). Um perfil = um agente:
+  conta/caixas, número da Meta por caixa, modelo de permissão, agente de voz, idioma, horário,
+  países, tentativas, consentimento.
+- `src/omnichannel/service.py`: pedido → fila → regras → ligação → resultado no Chatwoot.
+- `src/omnichannel/policy.py`: bloqueios e janela de horário.
 - `src/omnichannel/store.py`: fila em SQLite (`data/omnichannel.db`).
-- `src/omnichannel/voice/`: provedor de voz. Hoje só ElevenLabs (Twilio ou SIP). Outro
-  provedor = nova classe com `start_call` e `get_outcome`.
-- `src/omnichannel/server.py`: webhooks do Chatwoot e da ElevenLabs, `POST /calls` para os
-  agentes, agendador que roda a fila a cada minuto.
-- `src/omnichannel/client.py`: `request_call(...)` para os agentes chamarem por HTTP.
-- `prompts/`: prompt de cada agente de voz (colar no painel da ElevenLabs).
-- `tests/`: `pytest` com Chatwoot e ElevenLabs falsos. Rode sempre antes de commit.
+- `src/omnichannel/voice/elevenlabs.py`: ligação pelo WhatsApp (`/v1/convai/whatsapp/outbound-call`)
+  ou por Twilio/SIP; webhook pós-ligação com HMAC.
+- `src/omnichannel/meta.py`: chamadas ligadas no número e modelos com `CALL_PERMISSION_REQUEST`.
+- `src/omnichannel/server.py`: webhooks do Chatwoot e da ElevenLabs, `POST /calls`, agendador.
+- `src/omnichannel/client.py`: `request_call(...)` para os agentes.
+- `prompts/`: prompts dos agentes de voz. `tests/`: `pytest` (rodar antes de todo commit).
 
-## Como um agente pede ligação (três jeitos, todos dão no mesmo fluxo)
+## Como um agente pede ligação
 
-1. Etiqueta `ligar` na conversa do Chatwoot (o agente ou uma pessoa coloca).
-2. Nota privada começando com `/ligar motivo...`.
-3. `from omnichannel import request_call` / `POST /calls` com token.
+Etiqueta `ligar` na conversa, nota privada `/ligar motivo...` ou `POST /calls`.
 
 ## Regras que nunca mudam
 
-- `CALL_MODE=dry-run` até o usuário mandar ligar de verdade. Primeira ligação real só para um
+- `CALL_MODE=dry-run` até o Gabriel mandar ligar de verdade. Primeira ligação real: só para um
   número de teste dele.
-- Nunca ligar para conversa com `nao-ligar`, sem consentimento quando o perfil exige, fora do
-  horário do perfil ou acima do limite de tentativas. O código já garante; não contorne.
-- Europa (IE/UK/DE): só com consentimento explícito para **voz** (o opt-in de WhatsApp não vale).
-- Core: hoje a regra do `agent_monitor_core` é "sem reunião, atendimento só por WhatsApp e
-  e-mail". Perfil `core` fica desligado até o usuário mudar essa regra.
-- Binary BR: seguir o roteiro da Aline (`agent_monitor/docs/atendimento/roteiro_aline.md`).
-  O agente de voz **nunca confirma reunião** nem marca horário; só coleta período e e-mail.
-  A caixa new (59) é do Gabriel: fora do perfil.
-- Nunca colocar tokens, telefones ou transcrições de clientes no Git. `.env`, `data/` e
-  `config/profiles.yaml` estão no `.gitignore`.
-- Nada de chave de API no chat: use o formulário seguro de credencial do ambiente.
+- Ligação de empresa pelo WhatsApp exige permissão do contato (modelo de pedido de permissão).
+  4 chamadas seguidas sem resposta fazem a Meta revogar a permissão: respeite `max_attempts`.
+- Nunca ligar para `nao-ligar`, sem consentimento quando o perfil exige, fora do horário ou acima
+  do limite. O código garante; não contorne.
+- Não ativar recursos pagos do Chatwoot Enterprise por fora (console, flags): só com licença.
+- Europa: só com consentimento explícito para voz. Core: desligado (regra atual do
+  `agent_monitor_core`: "só WhatsApp e e-mail").
+- Binary BR: roteiro da Aline. O agente de voz nunca confirma reunião nem marca horário. A caixa
+  new (59) é do Gabriel.
+- Nunca colocar tokens, telefones de clientes ou transcrições no Git.

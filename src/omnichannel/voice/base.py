@@ -9,9 +9,11 @@ from typing import Protocol
 class CallRequest:
     agent_id: str
     phone_number_id: str
-    telephony: str          # "twilio" ou "sip"
+    telephony: str          # "whatsapp", "twilio" ou "sip"
     to_number: str          # E.164, ex.: +5511999999999
     variables: dict[str, str] = field(default_factory=dict)
+    permission_template: str = ""     # WhatsApp: modelo de pedido de permissão de chamada
+    template_language: str = "pt_BR"
 
 
 @dataclass(frozen=True)

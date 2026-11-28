@@ -1,7 +1,11 @@
 """Agente de voz da ElevenLabs (Agents Platform / Conversational AI).
 
-- Ligação: POST /v1/convai/twilio/outbound-call ou /v1/convai/sip-trunk/outbound-call
-  (campos obrigatórios: agent_id, agent_phone_number_id, to_number).
+- Ligação pelo WhatsApp: POST /v1/convai/whatsapp/outbound-call (obrigatórios: agent_id,
+  whatsapp_phone_number_id, whatsapp_user_id, whatsapp_call_permission_request_template_name e
+  _language_code). Sem permissão do contato, a ElevenLabs manda o modelo de pedido de permissão e
+  liga quando ele aceitar. O número precisa estar importado na ElevenLabs (WhatsApp → Import).
+- Ligação por telefone: POST /v1/convai/twilio/outbound-call ou /v1/convai/sip-trunk/outbound-call
+  (obrigatórios: agent_id, agent_phone_number_id, to_number).
 - Resultado: webhook "post_call_transcription" / "call_initiation_failure" configurado no painel
   da ElevenLabs, com assinatura HMAC no cabeçalho ElevenLabs-Signature (t=...,v0=...).
   Se o webhook não chegar, GET /v1/convai/conversations/{id} traz o mesmo conteúdo.
@@ -40,13 +44,24 @@ class ElevenLabs:
 
     # ---- ligação --------------------------------------------------------------
     def start_call(self, req: CallRequest) -> StartedCall:
-        path = "/twilio/outbound-call" if req.telephony == "twilio" else "/sip-trunk/outbound-call"
-        data = self._req("POST", path, json={
-            "agent_id": req.agent_id,
-            "agent_phone_number_id": req.phone_number_id,
-            "to_number": req.to_number,
-            "conversation_initiation_client_data": {"dynamic_variables": req.variables},
-        })
+        init = {"dynamic_variables": req.variables}
+        if req.telephony == "whatsapp":
+            data = self._req("POST", "/whatsapp/outbound-call", json={
+                "agent_id": req.agent_id,
+                "whatsapp_phone_number_id": req.phone_number_id,
+                "whatsapp_user_id": req.to_number.lstrip("+"),
+                "whatsapp_call_permission_request_template_name": req.permission_template,
+                "whatsapp_call_permission_request_template_language_code": req.template_language,
+                "conversation_initiation_client_data": init,
+            })
+        else:
+            path = "/twilio/outbound-call" if req.telephony == "twilio" else "/sip-trunk/outbound-call"
+            data = self._req("POST", path, json={
+                "agent_id": req.agent_id,
+                "agent_phone_number_id": req.phone_number_id,
+                "to_number": req.to_number,
+                "conversation_initiation_client_data": init,
+            })
         if data.get("success") is False or not data.get("conversation_id"):
             raise ElevenLabsError(f"ligação recusada: {data.get('message') or data}")
         return StartedCall(provider_call_id=str(data["conversation_id"]), raw=data)

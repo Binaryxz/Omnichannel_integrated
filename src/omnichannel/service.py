@@ -195,7 +195,12 @@ class VoiceService:
             self._block(row, verdict.reason)
             return
         if self.settings.mode == "on" and not profile.ready:
-            self._block(row, f"perfil {profile.name} sem agent_id/phone_number_id da ElevenLabs")
+            self._block(row, f"perfil {profile.name} incompleto (agente da ElevenLabs, número ou modelo de permissão)")
+            return
+        caller = profile.caller_id(conversation.get("inbox_id"))
+        if self.settings.mode == "on" and not caller:
+            self._block(row, f"a caixa {conversation.get('inbox_id')} não tem número WhatsApp Cloud no perfil "
+                             f"{profile.name}")
             return
 
         now = self._clock()
@@ -213,15 +218,17 @@ class VoiceService:
         if self.settings.mode == "dry-run":
             self.store.update(row["id"], status="dry_run", phone=phone)
             cw.update_labels(conv_id, remove={self.labels.trigger})
-            cw.private_note(conv_id, f"[simulação, CALL_MODE=dry-run] Ligaria agora para {phone} com o perfil "
+            via = "pelo WhatsApp" if profile.telephony == "whatsapp" else f"por {profile.telephony}"
+            cw.private_note(conv_id, f"[simulação, CALL_MODE=dry-run] Ligaria agora {via} para {phone} com o perfil "
                                      f"{profile.name}. Motivo: {variables['motivo']}.")
             return
 
         attempt = row["attempts"] + 1
         try:
             started = self.provider.start_call(CallRequest(
-                agent_id=profile.agent_id, phone_number_id=profile.phone_number_id,
-                telephony=profile.telephony, to_number=phone, variables=variables))
+                agent_id=profile.agent_id, phone_number_id=caller, telephony=profile.telephony,
+                to_number=phone, variables=variables, permission_template=profile.permission_template,
+                template_language=profile.template_language))
         except Exception as exc:
             self._after_failure(row, profile, attempt, f"erro ao iniciar: {exc}"[:500])
             return
@@ -229,7 +236,9 @@ class VoiceService:
                           provider_call_id=started.provider_call_id, started_at=now_iso(now), last_error=None)
         cw.update_labels(conv_id, add={self.labels.in_progress},
                          remove={self.labels.trigger, self.labels.no_answer, self.labels.failed})
-        cw.private_note(conv_id, f"📞 Ligando para {phone} (tentativa {attempt}/{profile.max_attempts}, "
+        how = ("pelo WhatsApp; se o contato ainda não deu permissão, ele recebe o pedido de permissão "
+               "e a ligação sai quando aceitar") if profile.telephony == "whatsapp" else f"por {profile.telephony}"
+        cw.private_note(conv_id, f"📞 Ligando para {phone} {how} (tentativa {attempt}/{profile.max_attempts}, "
                                  f"perfil {profile.name}).")
 
     def _after_failure(self, row: sqlite3.Row, profile: Profile, attempt: int, error: str) -> None:

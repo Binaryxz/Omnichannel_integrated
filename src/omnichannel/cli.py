@@ -1,4 +1,4 @@
-"""omnichannel serve | ligar | disparar | fila | rodar-fila | check"""
+"""omnichannel serve | ligar | disparar | fila | rodar-fila | check | whatsapp"""
 from __future__ import annotations
 
 import argparse
@@ -51,13 +51,13 @@ def cmd_check(service: VoiceService) -> int:
         agents, numbers = {}, {}
         print(f"ElevenLabs: erro ({exc})")
     for p in service.profiles.items:
-        state = "desligado" if not p.enabled else "pronto" if p.ready else "ligado, sem agente/número"
+        state = "desligado" if not p.enabled else "pronto" if p.ready else "ligado, falta agente de voz/número/modelo"
         print(f"- {p.name}: {state} · conta {p.account_id} · caixas {list(p.inbox_ids) or 'todas'} · {p.telephony}")
         if p.enabled:
             if p.agent_id and p.agent_id not in agents:
                 problems += 1
                 print(f"    agent_id {p.agent_id} não existe na ElevenLabs")
-            if p.phone_number_id and p.phone_number_id not in numbers:
+            if p.telephony != "whatsapp" and p.phone_number_id and p.phone_number_id not in numbers:
                 problems += 1
                 print(f"    phone_number_id {p.phone_number_id} não existe na ElevenLabs")
             try:
@@ -66,6 +66,48 @@ def cmd_check(service: VoiceService) -> int:
             except Exception as exc:
                 problems += 1
                 print(f"    Chatwoot: erro ({exc})")
+    return 1 if problems else 0
+
+
+def cmd_whatsapp(service: VoiceService, enable: bool) -> int:
+    """Para cada perfil de WhatsApp: número da caixa, chamadas na Meta e modelo de permissão."""
+    import os
+    from .meta import Meta
+    problems = 0
+    for p in service.profiles.items:
+        if p.telephony != "whatsapp" or not p.whatsapp_numbers:
+            continue
+        meta = Meta(os.environ.get(p.meta_token_env, ""))
+        try:
+            inboxes = {i["id"]: i for i in service.cw(p.account_id)._req("GET", "/inboxes").get("payload", [])}
+        except Exception as exc:
+            problems += 1
+            print(f"- {p.name}: Chatwoot conta {p.account_id} inacessível ({exc})")
+            continue
+        print(f"- {p.name} ({'ligado' if p.enabled else 'desligado'}), modelo {p.permission_template or '(falta)'}")
+        for inbox_id, phone_id in p.whatsapp_numbers.items():
+            inbox = inboxes.get(inbox_id) or {}
+            waba = (inbox.get("provider_config") or {}).get("business_account_id")
+            line = f"    caixa {inbox_id} {inbox.get('name', '?')} {inbox.get('phone_number', '')}: "
+            try:
+                st = meta.calling_settings(phone_id)
+                if enable and st.get("status") != "ENABLED":
+                    meta.enable_calling(phone_id)
+                    st = meta.calling_settings(phone_id)
+                line += f"chamadas {st.get('status')} ({st.get('call_permission_mode', '')})"
+                tpls = meta.permission_templates(waba) if waba else []
+                ok = [t for t in tpls if t["name"] == p.permission_template and t["status"] == "APPROVED"]
+                line += f" · modelo {'aprovado' if ok else 'NÃO encontrado'}"
+                if not ok:
+                    problems += 1
+                    if tpls:
+                        line += f" (existem: {', '.join(t['name'] for t in tpls)})"
+                if st.get("status") != "ENABLED":
+                    problems += 1
+            except Exception as exc:
+                problems += 1
+                line += f"erro ({exc})"
+            print(line)
     return 1 if problems else 0
 
 
@@ -89,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limite", type=int, default=30)
     sub.add_parser("rodar-fila", help="processa a fila uma vez (para cron, se não usar o serve)")
     sub.add_parser("check", help="confere configuração, ElevenLabs e Chatwoot")
+    p = sub.add_parser("whatsapp", help="chamadas na Meta e modelo de permissão de cada número")
+    p.add_argument("--ativar", action="store_true", help="liga as chamadas nos números que estão desligados")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -116,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "check":
         return cmd_check(service)
+    if args.cmd == "whatsapp":
+        return cmd_whatsapp(service, args.ativar)
     return 2
 
 

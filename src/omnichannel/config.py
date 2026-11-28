@@ -91,7 +91,7 @@ class Profile:
     inbox_ids: tuple[int, ...]
     agent_id: str
     phone_number_id: str
-    telephony: str                 # "twilio" ou "sip"
+    telephony: str                 # "whatsapp" (padrão), "twilio" ou "sip"
     language: str
     timezone: str
     business_hours: str            # "09:00-18:00"
@@ -104,6 +104,17 @@ class Profile:
     consent: Consent
     chatwoot_api_token_env: str | None = None
     extra_variables: dict[str, str] = field(default_factory=dict)
+    # WhatsApp: caixa do Chatwoot -> phone_number_id da Meta (o número que liga)
+    whatsapp_numbers: dict[int, str] = field(default_factory=dict)
+    permission_template: str = ""      # modelo aprovado com o componente CALL_PERMISSION_REQUEST
+    template_language: str = "pt_BR"
+    meta_token_env: str = "META_ACCESS_TOKEN"
+
+    def caller_id(self, inbox_id: int | None) -> str | None:
+        """Quem origina a ligação: número da Meta da caixa (WhatsApp) ou número da ElevenLabs."""
+        if self.telephony == "whatsapp":
+            return self.whatsapp_numbers.get(int(inbox_id)) if inbox_id is not None else None
+        return self.phone_number_id or None
 
     def matches(self, account_id: int, inbox_id: int | None) -> bool:
         if int(account_id) != self.account_id:
@@ -112,7 +123,11 @@ class Profile:
 
     @property
     def ready(self) -> bool:
-        return self.enabled and bool(self.agent_id and self.phone_number_id)
+        if not (self.enabled and self.agent_id):
+            return False
+        if self.telephony == "whatsapp":
+            return bool(self.whatsapp_numbers and self.permission_template)
+        return bool(self.phone_number_id)
 
 
 @dataclass(frozen=True)
@@ -134,9 +149,10 @@ def _profile(name: str, raw: dict[str, Any]) -> Profile:
     cw = raw.get("chatwoot") or {}
     el = raw.get("elevenlabs") or {}
     consent = raw.get("consent") or {}
-    telephony = str(el.get("telephony", "twilio"))
-    if telephony not in ("twilio", "sip"):
-        raise ValueError(f"perfil {name}: elevenlabs.telephony deve ser 'twilio' ou 'sip'")
+    wa = raw.get("whatsapp") or {}
+    telephony = str(el.get("telephony", "whatsapp"))
+    if telephony not in ("whatsapp", "twilio", "sip"):
+        raise ValueError(f"perfil {name}: elevenlabs.telephony deve ser 'whatsapp', 'twilio' ou 'sip'")
     return Profile(
         name=name,
         enabled=bool(raw.get("enabled", False)),
@@ -158,6 +174,10 @@ def _profile(name: str, raw: dict[str, Any]) -> Profile:
         consent=Consent(label=consent.get("label"), contact_attribute=consent.get("contact_attribute")),
         chatwoot_api_token_env=cw.get("api_token_env"),
         extra_variables={str(k): str(v) for k, v in (raw.get("variables") or {}).items()},
+        whatsapp_numbers={int(k): str(v) for k, v in (wa.get("numbers") or {}).items()},
+        permission_template=str(wa.get("permission_template") or ""),
+        template_language=str(wa.get("template_language") or "pt_BR"),
+        meta_token_env=str(wa.get("meta_token_env") or "META_ACCESS_TOKEN"),
     )
 
 

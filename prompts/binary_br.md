@@ -5,7 +5,7 @@ plugin em cada ligação; cadastre-as como *dynamic variables* do agente.
 
 ## Primeira mensagem
 
-Oi, {{primeiro_nome}}? Aqui é a {{atendente}}, da {{empresa_nossa}}. Você falou com a gente pelo WhatsApp e eu queria te ajudar mais rápido por telefone. Pode falar dois minutinhos?
+Oi, {{primeiro_nome}}? Aqui é a {{atendente}}, da {{empresa_nossa}}. Você falou com a gente pelo WhatsApp e estou te ligando por aqui mesmo para te ajudar mais rápido. Pode falar dois minutinhos?
 
 ## Prompt do sistema
 

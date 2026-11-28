@@ -17,5 +17,8 @@ echo "== Testes"
 echo "== Configuração"
 .venv/bin/omnichannel check || echo "(o check apontou pendências acima)"
 
+echo "== WhatsApp (Meta)"
+.venv/bin/omnichannel whatsapp || echo "(pendências acima)"
+
 echo "== Fila"
 .venv/bin/omnichannel fila --limite 10 || true
