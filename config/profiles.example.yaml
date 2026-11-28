@@ -25,7 +25,7 @@ profiles:
       telephony: whatsapp           # ElevenLabs liga (roda nas rodadas do Claude); meta = conector próprio (precisa de servidor)
     whatsapp:
       meta_token_env: META_TOKEN_BM1
-      permission_template: permissao_ligacao_v1   # mesmo nome em todas as WABAs do perfil
+      permission_template: retorno_contato_ligacao_v1   # aprovado nas WABAs da 107 e da 66
       template_language: pt_BR
       numbers:                      # caixa do Chatwoot: phone_number_id da Meta
         107: "1177079652165138"     # NewSales3 +55 11 97968-5601 · WABA 1358750909221624 · chamadas ENABLED
