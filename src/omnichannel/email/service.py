@@ -24,12 +24,13 @@ from zoneinfo import ZoneInfo
 from .. import policy
 from ..chatwoot import Chatwoot, contact_of
 from ..store import now_iso
-from .compose import ComposeBlocked, Writer, compose
+from .compose import ComposeBlocked, Composed, Writer, compose
 from .config import EmailLabels, EmailProfile, EmailProfiles, EmailSettings, Sender
 from .message import build_email, read_unsubscribe_token
 from .store import EmailStore, day_start, hours_ago
 from .transports import Transport, TransportError
 from .validate import MxResolver, check_address, normalize_email
+from .verify import Verifier
 
 log = logging.getLogger("omnichannel.email")
 
@@ -44,6 +45,7 @@ COMPLAINT_EVENTS = {"spam", "complaint", "complained", "abuse"}
 UNSUB_EVENTS = {"unsubscribed", "unsubscribe"}
 SOFT_EVENTS = {"soft_bounce", "deferred", "transient_failure", "delayed"}
 SOFT_LIMIT = 3
+INBOX_POLL_MINUTES = 5
 DRY_RUN_PER_TICK = 10   # simulação também chama a IA: poucos por ciclo, para revisar sem gastar à toa
 
 
@@ -55,7 +57,9 @@ class EmailService:
     def __init__(self, settings: EmailSettings, profiles: EmailProfiles, store: EmailStore,
                  transports: dict[str, Transport], writer: Writer | None,
                  chatwoot_factory: Callable[[int], Chatwoot], mx: MxResolver | None = None,
-                 clock: Callable[[], datetime] | None = None, rand: Callable[[], float] | None = None):
+                 clock: Callable[[], datetime] | None = None, rand: Callable[[], float] | None = None,
+                 verifier: Verifier | None = None, inboxes: list | None = None,
+                 fetch_inbox: Callable | None = None):
         self.settings = settings
         self.profiles = profiles
         self.labels: EmailLabels = profiles.labels
@@ -66,6 +70,9 @@ class EmailService:
         self.mx = mx or MxResolver()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._rand = rand or random.random
+        self.verifier = verifier
+        self.inboxes = inboxes or []          # InboxServer de cada caixa de prospecção com IMAP
+        self._fetch = fetch_inbox             # injetável nos testes (padrão: inbox.fetch_new)
 
     # ---- campanhas -----------------------------------------------------------------------------
     def _profile(self, name: str) -> EmailProfile:
@@ -155,9 +162,63 @@ class EmailService:
             log.error("perfil %s PAUSADO: %s", p.name, reason)
         return reason
 
+    def poll_inboxes(self, force: bool = False) -> dict[str, int]:
+        """Lê as caixas (a cada 5 min): bounces suprimem, respostas param os envios para o contato."""
+        from .inbox import fetch_new, parse_bounce, parse_reply
+        now = self._clock()
+        last = self.store.get_state("inbox:last_poll")
+        if not force and last and now - datetime.fromisoformat(last) < timedelta(minutes=INBOX_POLL_MINUTES):
+            return {}
+        self.store.set_state("inbox:last_poll", now_iso(now))
+        out = {"bounces": 0, "replies": 0}
+        for box in self.inboxes:
+            try:
+                messages, marker = (self._fetch or fetch_new)(box, self.store.get_state(f"imap:{box.address}"))
+            except Exception as exc:
+                log.warning("não consegui ler a caixa %s: %s", box.address, exc)
+                continue
+            for msg in messages:
+                bounce = parse_bounce(msg)
+                if bounce:
+                    self.handle_event("hard_bounce", bounce.recipient, bounce.message_id, bounce.detail)
+                    out["bounces"] += 1
+                    continue
+                reply = parse_reply(msg)
+                if reply and self.handle_reply(reply):
+                    out["replies"] += 1
+            self.store.set_state(f"imap:{box.address}", marker)
+        return out
+
+    def handle_reply(self, reply) -> bool:
+        row = next((r for r in (self.store.by_message(i) for i in reply.message_ids) if r is not None), None)
+        if row is None:
+            return False
+        email = row["email"]
+        self.store.event(row["id"], email, "replied", reply.text[:1000])
+        if reply.opt_out:
+            self.unsubscribe(email, row["profile"], source="resposta")
+            return True
+        self.store._exec("UPDATE emails SET status='blocked', last_error='contato respondeu' "
+                         "WHERE email=? AND status='queued'", (email,))
+        if row["conversation_id"]:
+            try:
+                cw = self.cw(row["account_id"])
+                cw.update_labels(row["conversation_id"], add={self.labels.replied})
+                cw.private_note(row["conversation_id"], f"💬 {email} respondeu o e-mail \"{row['subject']}\":\n\n"
+                                                        f"{reply.text}\n\nResponder pela caixa {row['sender']}.")
+            except Exception as exc:
+                log.warning("não registrei a resposta no Chatwoot: %s", exc)
+        return True
+
+    def replied(self, email: str) -> bool:
+        return self.store.conn.execute("SELECT 1 FROM email_events WHERE email=? AND event='replied' LIMIT 1",
+                                       (email.lower(),)).fetchone() is not None
+
     def tick(self) -> dict[str, int]:
         if self.settings.mode == "off":
             return {}
+        if self.inboxes:
+            self.poll_inboxes()
         now = self._clock()
         done: dict[str, int] = {}
         full: set[str] = set()
@@ -214,7 +275,17 @@ class EmailService:
         now = self._clock()
         best: tuple[int, Sender] | None = None
         candidates = [s for s in p.senders if s.address != avoid] or list(p.senders)
+        tz = ZoneInfo(p.timezone)
+        domain_full: dict[str, bool] = {}
         for s in candidates:
+            if self.resting(s.address):
+                continue
+            if p.domain_daily_max:
+                if s.domain not in domain_full:
+                    domain_full[s.domain] = (self.store.sent_since_domain(s.domain, day_start(now, tz))
+                                             >= p.domain_daily_max)
+                if domain_full[s.domain]:
+                    continue
             why = self.usable_transport(p, s)
             # na simulação nada sai: dá para revisar os textos antes de o SMTP existir
             if why and not (self.settings.mode == "dry-run" and s.transport not in self.transports
@@ -230,6 +301,37 @@ class EmailService:
             if best is None or st["sent_today"] < best[0]:
                 best = (st["sent_today"], s)
         return best[1] if best else None
+
+    def resting(self, address: str) -> str | None:
+        """Até quando a caixa descansa (bateu limite, foi restringida ou a senha falhou), ou None."""
+        until = self.store.get_state(f"rest:{address}")
+        if until and datetime.fromisoformat(until.split(" ", 1)[0]) > self._clock():
+            return until
+        return None
+
+    def rest_sender(self, address: str, hours: float, reason: str) -> None:
+        until = self._clock() + timedelta(hours=hours)
+        self.store.set_state(f"rest:{address}", f"{now_iso(until)} {reason[:200]}")
+        log.warning("caixa %s descansando até %s: %s", address, now_iso(until), reason)
+
+    def _verify(self, row: sqlite3.Row, p: EmailProfile) -> str | None:
+        """Motivo para não enviar segundo a verificação paga; "retry:..." para tentar mais tarde; None = ok."""
+        if not (self.verifier and p.verify):
+            return None
+        email = row["email"]
+        result = self.store.verification(email, self._clock() - timedelta(days=30))
+        if result is None:
+            result = self.verifier.verify(email)
+            if result != "unknown":   # "unknown" não fica em cache: tenta de novo depois
+                self.store.save_verification(email, result)
+        if result == "ok" or (result == "catch_all" and p.allow_catch_all):
+            return None
+        if result == "catch_all":
+            return "domínio aceita qualquer endereço (catch-all): não dá para confirmar que a caixa existe"
+        if result == "unknown":
+            return "retry:verificação inconclusiva"
+        self.store.suppress(email, f"verificação: {result}", "verificador")
+        return f"verificação do endereço: {'não existe' if result == 'invalid' else 'descartável'}"
 
     # ---- um e-mail ---------------------------------------------------------------------------------------
     def _block(self, row: sqlite3.Row, reason: str, note: bool = True) -> None:
@@ -296,6 +398,8 @@ class EmailService:
         sup = self.store.suppressed(email)
         if sup:
             return self._block(row, f"endereço na lista de supressão ({sup['reason']})", note=False)
+        if self.replied(email):
+            return self._block(row, "o contato já respondeu um e-mail nosso: seguir a conversa por uma pessoa")
         if self.store.sent_to_contact_since(email, self._clock() - timedelta(days=30)) >= p.max_emails_per_contact_30d:
             return self._block(row, f"limite de {p.max_emails_per_contact_30d} e-mails em 30 dias para o contato")
         addr = check_address(email, mx=self.mx, skip_free_mail=p.skip_free_mail,
@@ -307,14 +411,23 @@ class EmailService:
         contact, history, blocked = self._contact_and_history(row, p)
         if blocked:
             return self._block(row, blocked)
+        problem = self._verify(row, p)
+        if problem and problem.startswith("retry:"):
+            return self._retry(row, problem[6:], 6 * 60)
+        if problem:
+            return self._block(row, problem, note=False)
         if self.settings.mode == "on" and not (self.settings.public_url and self.settings.unsubscribe_secret):
             return self._block(row, "faltam EMAIL_PUBLIC_URL e EMAIL_UNSUBSCRIBE_SECRET (descadastro obrigatório)",
                                note=False)
         camp = self.store.get_campaign(row["campaign_id"])
-        try:
-            text = compose(p, self.writer, contact, history, camp["brief"] or "")
-        except ComposeBlocked as exc:
-            return self._block(row, str(exc))
+        if row["subject"] and row["body"]:
+            # tentativa anterior parou na caixa que envia: reaproveita o texto (não paga a IA de novo)
+            text = Composed(row["subject"], row["body"], row["content_source"] or "ia")
+        else:
+            try:
+                text = compose(p, self.writer, contact, history, camp["brief"] or "")
+            except ComposeBlocked as exc:
+                return self._block(row, str(exc))
         msg = build_email(profile=p, sender=sender, to_email=email, to_name=row["name"] or "", subject=text.subject,
                           body=text.body, public_url=self.settings.public_url or "https://example.invalid",
                           secret=self.settings.unsubscribe_secret or "dry-run", campaign=camp["name"],
@@ -327,6 +440,14 @@ class EmailService:
         try:
             sent = self.transports[sender.transport].send(msg)
         except TransportError as exc:
+            if exc.kind == "sender":
+                # problema da caixa que envia: ela descansa, o destinatário volta para a fila sem perder tentativa
+                hours = 24 if "senha" in str(exc) or "auth" in str(exc).lower() else p.sender_cooldown_hours
+                self.rest_sender(sender.address, hours, str(exc))
+                self.store.update(row["id"], sender=sender.address, last_error=f"caixa {sender.address}: {exc}"[:500],
+                                  subject=text.subject, body=text.body, content_source=text.source,
+                                  next_attempt_at=now_iso(self._clock() + timedelta(minutes=1)))
+                return
             if exc.permanent:
                 self.store.suppress(email, "bounce na entrega", sender.transport)
                 self.store.update(row["id"], status="bounced", last_error=str(exc)[:500],

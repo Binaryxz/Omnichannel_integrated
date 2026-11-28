@@ -6,7 +6,8 @@ de cada um, sempre a partir do **Chatwoot self-hosted** (`https://chat.binaryxz.
 
 Ordem combinada com o Gabriel:
 1. **Ligação pelo WhatsApp, a partir do Chatwoot** (em andamento: ver `docs/ESTADO.md`);
-2. **E-mail em massa pelo Brevo** (código pronto em dry-run desde 28/11; falta chave e domínio: ver `docs/EMAIL.md`);
+2. **E-mail em massa**: prospecção fria pelas caixas do Infraforge, meta 500/dia (código pronto em dry-run;
+   falta contratar e cadastrar as caixas: ver `docs/EMAIL.md`);
 3. LinkedIn.
 
 O objetivo é **ligar pelo WhatsApp** usando o número da caixa do Chatwoot (WhatsApp Cloud API da
@@ -59,8 +60,8 @@ Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no códi
 - `src/omnichannel/client.py`: `request_call(...)` para os agentes.
 - `src/omnichannel/email/`: disparo de e-mail em massa (ver `docs/EMAIL.md`): `service.py` (fila, regras,
   rodízio de remetentes, aquecimento, pausa automática), `compose.py` (texto pela IA + revisão + modelo de
-  reserva), `message.py` (cabeçalhos, descadastro), `transports.py` (Brevo e configuração da conta; SMTP opcional),
-  `validate.py`.
+  reserva), `message.py` (cabeçalhos, descadastro), `transports.py` (SMTP das caixas, Brevo), `inbox.py` (IMAP:
+  bounces e respostas), `verify.py` (MillionVerifier), `validate.py`.
 - `prompts/`: prompts dos agentes de voz e ofertas dos e-mails (`email_<perfil>.md`). `tests/`: `pytest` (rodar antes de todo commit).
 
 ## Como um agente pede ligação
@@ -82,7 +83,8 @@ Etiqueta `ligar` na conversa, nota privada `/ligar motivo...` ou `POST /calls`.
   new (59) é do Gabriel.
 - Nunca colocar tokens, telefones de clientes ou transcrições no Git.
 - E-mail: `EMAIL_MODE=dry-run` até o Gabriel mandar enviar; primeiro envio real só para endereços dele.
-  Tudo sai pelo Brevo, de `contato.binaryxz.com`. Lista fria nunca pelo Brevo (termos de uso; risco de
-  suspender a conta que verifica o domínio). Sem descadastro (link + one-click), endereço físico e
-  supressão, o e-mail não sai.
+  Prospecção fria só pelas caixas do Infraforge (domínios secundários, `config/mailboxes.csv` fora do
+  Git); nunca pelo Brevo (termos de uso) nem pelo domínio `binaryxz.com`. Sem descadastro (link +
+  one-click), endereço físico e supressão, o e-mail não sai. Quem respondeu não recebe mais e-mail
+  automático.
   Listas e endereços de clientes nunca no Git.

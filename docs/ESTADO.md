@@ -2,6 +2,21 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (9): prospecção fria pelo Infraforge (500/dia)
+
+- O Gabriel contou que o Brevo bloqueava toda hora: o envio era para **lista fria**, que o Brevo (e
+  Mailgun, SendGrid, SES) proíbe. Zoho e Google também vetam envio em massa na política de uso. Pedido:
+  "fazer de forma correta, melhor custo-benefício", meta 500/dia. Decisão: **Infraforge** (feito para
+  frio), 20 caixas × 25/dia em 5 domínios secundários, ~US$ 80/mês + domínios, mais MillionVerifier.
+  Preços vêm de comparações do setor: confirmar no site.
+- Código: `binary_br` voltou para público `cold`, caixas lidas de `config/mailboxes.csv` (fora do Git);
+  erro SMTP separado entre destinatário inexistente (suprime) e caixa no limite/restrita (descansa,
+  outra assume); teto por domínio; verificação paga com cache; leitura IMAP das caixas (bounces,
+  respostas, pedidos de remoção, respostas automáticas ignoradas); quem respondeu não recebe mais
+  e-mail automático. Novo `omnichannel email caixas`. 50 testes passando.
+- Próximo: Gabriel contrata Infraforge + domínios + MillionVerifier; preenche `config/mailboxes.csv` e
+  o `.env` no servidor; endereço físico no perfil; simulação com 5 leads; envio real só para ele.
+
 ## 2026-11-28 (8): e-mail simplificado, tudo pelo Brevo
 
 - Gabriel: "vamos fazer com sistemas mais simples nessa Brevo". Sem MTA próprio: todos os perfis saem

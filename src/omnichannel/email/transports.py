@@ -1,8 +1,8 @@
 """Por onde o e-mail sai. Cada remetente aponta para um transporte; não há dependência de um só.
 
-- SmtpTransport: qualquer SMTP (MTA próprio como KumoMTA/Postal, ou caixa postal). Sem conta de
-  terceiro para aprovar o envio: a reputação é do seu domínio e do seu IP.
-- BrevoTransport: API transacional do Brevo (público com consentimento/opt-in).
+- SmtpTransport: qualquer SMTP. Uso atual: caixas de prospecção do Infraforge (uma por remetente,
+  em `EMAIL_MAILBOXES_FILE`). Também serve para MTA próprio ou caixa postal comum.
+- BrevoTransport: API transacional do Brevo (só públicos com consentimento/opt-in).
 """
 from __future__ import annotations
 
@@ -18,9 +18,44 @@ from .message import OutgoingEmail
 
 
 class TransportError(RuntimeError):
-    def __init__(self, message: str, permanent: bool = False):
+    """kind: "recipient" (endereço não existe: suprimir), "sender" (a caixa que envia está no limite,
+    restrita ou com senha errada: ela descansa e outra assume) ou "temporary" (tentar de novo)."""
+
+    def __init__(self, message: str, permanent: bool = False, kind: str | None = None):
         super().__init__(message)
-        self.permanent = permanent   # destinatário recusado de vez (ex.: 550 usuário não existe)
+        self.kind = kind or ("recipient" if permanent else "temporary")
+
+    @property
+    def permanent(self) -> bool:
+        return self.kind == "recipient"
+
+
+# Textos que indicam problema da CAIXA QUE ENVIA (limite, bloqueio, política), não do destinatário.
+# Zoho, Microsoft, Google e servidores de prospecção usam 550/554 para os dois casos.
+SENDER_HINTS = (
+    "limit", "quota", "rate", "too many", "exceeded", "unusual", "suspicious", "suspended", "blocked",
+    "disabled", "policy", "spam", "reputation", "authentication", "auth", "not allowed to send", "relay",
+    "sender address rejected", "throttl", "try again later", "temporarily",
+)
+RECIPIENT_HINTS = (
+    "5.1.1", "5.1.0", "5.1.10", "user unknown", "unknown user", "no such user", "does not exist",
+    "doesn't exist", "mailbox unavailable", "mailbox not found", "invalid recipient", "recipient rejected",
+    "address rejected", "recipient address rejected", "not found", "inactive", "unrouteable",
+)
+
+
+def classify_smtp(code: int, text: str | bytes) -> str:
+    msg = text.decode(errors="replace") if isinstance(text, bytes) else str(text)
+    low = msg.lower()
+    if code in (530, 534, 535):              # autenticação: senha da caixa
+        return "sender"
+    if 400 <= code < 500:
+        return "sender" if any(h in low for h in ("limit", "quota", "rate", "too many", "exceeded")) else "temporary"
+    if any(h in low for h in RECIPIENT_HINTS) and "sender" not in low:
+        return "recipient"
+    if any(h in low for h in SENDER_HINTS):
+        return "sender"
+    return "recipient" if code in (550, 551, 553) else "temporary"
 
 
 @dataclass(frozen=True)
@@ -58,10 +93,14 @@ class SmtpTransport:
                 refused = conn.send_message(msg.mime(), from_addr=msg.bounce_address, to_addrs=[msg.to_email])
         except smtplib.SMTPRecipientsRefused as exc:
             code, text = next(iter(exc.recipients.values()))
-            raise TransportError(f"SMTP {code}: {text!r}", permanent=500 <= code < 600) from exc
+            raise TransportError(f"SMTP {code}: {text!r}", kind=classify_smtp(code, text)) from exc
+        except smtplib.SMTPSenderRefused as exc:
+            raise TransportError(f"SMTP remetente recusado {exc.smtp_code}: {exc.smtp_error!r}", kind="sender") from exc
+        except smtplib.SMTPAuthenticationError as exc:
+            raise TransportError(f"SMTP senha recusada para {s.username}: {exc.smtp_code}", kind="sender") from exc
         except smtplib.SMTPResponseException as exc:
             raise TransportError(f"SMTP {exc.smtp_code}: {exc.smtp_error!r}",
-                                 permanent=exc.smtp_code in (550, 551, 553)) from exc
+                                 kind=classify_smtp(exc.smtp_code, exc.smtp_error)) from exc
         except (smtplib.SMTPException, OSError) as exc:
             raise TransportError(f"SMTP {s.host}: {exc}") from exc
         if refused:

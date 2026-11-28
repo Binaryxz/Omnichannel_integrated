@@ -51,37 +51,46 @@ profiles:
     variables:
       empresa_nossa: Binary XZ
       atendente: Aline
-    # E-mail pelo Brevo, para quem já falou com a Binary XZ no Chatwoot (público "contacts").
-    # Lista fria não: os termos do Brevo proíbem e a conta pode ser suspensa.
+    # Prospecção fria B2B no Brasil pelas caixas do Infraforge (feitas para e-mail frio).
+    # As caixas (endereço, servidor, senha) ficam em config/mailboxes.csv, fora do Git: cada linha
+    # com perfil=binary_br vira um remetente deste perfil. Meta: 20 caixas × 25/dia = 500/dia.
     email:
-      enabled: false                # ligar depois de autenticar contato.binaryxz.com no Brevo
-      audience: contacts
+      enabled: false                # ligar depois das caixas aquecidas e do OK do Gabriel
+      audience: cold
       from_name: Aline · Binary XZ
-      transport: brevo
-      senders: [aline@contato.binaryxz.com]
-      reply_to: ""                  # vazio = respostas voltam para o remetente; ou uma caixa do Zoho/Chatwoot
+      senders: []                   # vêm do config/mailboxes.csv
+      reply_to: ""                  # vazio = a resposta volta para a própria caixa
+      bounce_address: ""            # caixa de prospecção: o envelope é a própria caixa
       company_name: Binary XZ
       physical_address: ""          # endereço da empresa no rodapé (obrigatório)
       signature: "Aline\nBinary XZ · software sob medida"
       brief_file: prompts/email_binary_br.md
       ai_effort: medium
       hours: "08:30-17:30"
-      warmup: {start: 50, step: 25, daily_max: 300}   # domínio novo: sobe aos poucos
-      hourly_max_per_sender: 60
+      warmup: {start: 5, step: 2, daily_max: 25}   # por caixa: ~10 dias até 25/dia
+      hourly_max_per_sender: 5
+      min_gap_seconds: 600          # 10 a 15 min entre envios da mesma caixa
+      domain_daily_max: 100         # até 4 caixas por domínio × 25
+      sender_cooldown_hours: 6      # caixa que bater limite ou bloqueio descansa e as outras assumem
+      verify: true                  # MillionVerifier antes de enviar (EMAIL_VERIFY no .env)
+      allow_catch_all: false
       max_emails_per_contact_30d: 2
-      max_bounce_rate: 0.03         # pausa o perfil acima disso (7 dias, mínimo 50 envios)
+      max_bounce_rate: 0.02         # pausa o perfil acima disso (7 dias, mínimo 50 envios)
       max_complaint_rate: 0.001
+      skip_free_mail: true          # B2B: não manda prospecção para gmail/hotmail
+      skip_role_accounts: true
       fallback:                     # sai quando a IA falha ou o rascunho é reprovado
-        subject: "Binary XZ: retomando nossa conversa"
+        subject: "{{empresa}}: software sob medida em 90 dias"
         body: |
           Olá, {{primeiro_nome}}.
 
-          Aqui é a Aline, da Binary XZ. Estou retomando a conversa que tivemos pelo WhatsApp sobre o
-          seu projeto. Desenvolvemos software sob medida (aplicativos, sistemas e automações), com
-          entrega até 10x mais rápida e cerca de 40% menos custo que um projeto tradicional.
+          Sou a Aline, da Binary XZ. Desenvolvemos software sob medida (aplicativos, sistemas e automações)
+          com entrega até 10x mais rápida e cerca de 40% menos custo que um projeto tradicional.
 
-          Se ainda fizer sentido, posso te mostrar em 20 minutos como faríamos, no dia que for
-          melhor para você. É só responder este e-mail.
+          Imagino que a {{empresa}} tenha processos que poderiam rodar com menos esforço manual. Se fizer
+          sentido, posso te mostrar em 20 minutos como costumamos fazer isso, no dia que for melhor para você.
+
+          Vale uma conversa?
 
   # agentic_prospeccao_europa: fintechs IE/UK/DE. Conta 8 (Binary XZ - Ireland).
   # O modelo de permissão do WhatsApp já pede o consentimento para a chamada, mas o perfil

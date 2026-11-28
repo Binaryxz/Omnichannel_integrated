@@ -58,6 +58,9 @@ class EmailSettings:
     brevo_api_key: str
     smtp_servers: dict[str, SmtpServer]
     anthropic_model: str
+    mailboxes: tuple["Mailbox", ...] = ()
+    verify_provider: str = ""        # "millionverifier" ou vazio (sem verificação paga)
+    verify_api_key: str = ""
 
     @classmethod
     def from_env(cls) -> "EmailSettings":
@@ -69,7 +72,13 @@ class EmailSettings:
             if key.startswith("EMAIL_SMTP_") and value.strip():
                 name = key[len("EMAIL_SMTP_"):].lower()
                 servers[name] = SmtpServer.from_url(name, value.strip())
+        mailboxes = load_mailboxes(_env("EMAIL_MAILBOXES_FILE", "config/mailboxes.csv"))
+        for mb in mailboxes:
+            servers[mb.server.name] = mb.server
         return cls(
+            mailboxes=mailboxes,
+            verify_provider=_env("EMAIL_VERIFY", "").lower(),
+            verify_api_key=_env("EMAIL_VERIFY_API_KEY"),
             mode=mode,
             public_url=_env("EMAIL_PUBLIC_URL").rstrip("/"),
             unsubscribe_secret=_env("EMAIL_UNSUBSCRIBE_SECRET"),
@@ -82,12 +91,58 @@ class EmailSettings:
 
 
 @dataclass(frozen=True)
+class Mailbox:
+    """Uma caixa de envio (ex.: do Infraforge). Vem de um CSV local que nunca vai para o Git."""
+    profile: str
+    address: str
+    name: str
+    server: SmtpServer
+    imap_host: str = ""     # vazio = não lê a caixa (bounces e respostas não voltam para o plugin)
+    imap_port: int = 993
+
+
+MAILBOX_COLUMNS = ("perfil", "endereco", "nome", "host", "porta", "usuario", "senha", "seguranca", "imap_host",
+                   "imap_porta")
+
+
+def load_mailboxes(path: str) -> tuple[Mailbox, ...]:
+    """CSV com colunas perfil,endereco,nome,host,porta,usuario,senha,seguranca (starttls|ssl),imap_host,imap_porta.
+
+    `usuario` vazio = o próprio endereço; `porta` vazia = 587 (starttls) ou 465 (ssl).
+    """
+    import csv
+    file = Path(path)
+    if not path or not file.exists():
+        return ()
+    out = []
+    with file.open(newline="", encoding="utf-8-sig") as fh:
+        for i, raw in enumerate(csv.DictReader(fh), start=2):
+            row = {str(k).strip().lower(): (v or "").strip() for k, v in raw.items() if k}
+            if row.get("perfil", "").startswith("#") or not row.get("endereco"):
+                continue
+            missing = [c for c in ("perfil", "endereco", "host", "senha") if not row.get(c)]
+            if missing:
+                raise ValueError(f"{path} linha {i}: falta {', '.join(missing)}")
+            security = row.get("seguranca") or "starttls"
+            if security not in ("starttls", "ssl"):
+                raise ValueError(f"{path} linha {i}: seguranca deve ser starttls ou ssl")
+            address = row["endereco"].lower()
+            server = SmtpServer(name=address, host=row["host"], port=int(row.get("porta") or
+                                                                         (465 if security == "ssl" else 587)),
+                                username=row.get("usuario") or address, password=row["senha"], security=security)
+            out.append(Mailbox(profile=row["perfil"], address=address, name=row.get("nome") or "", server=server,
+                               imap_host=row.get("imap_host") or "", imap_port=int(row.get("imap_porta") or 993)))
+    return tuple(out)
+
+
+@dataclass(frozen=True)
 class EmailLabels:
     trigger: str = "enviar-email"
     sent: str = "email-enviado"
     bounced: str = "email-invalido"
     blocked: str = "email-bloqueado"
     opt_out: str = "nao-enviar-email"
+    replied: str = "email-respondeu"
 
 
 @dataclass(frozen=True)
@@ -147,6 +202,10 @@ class EmailProfile:
     fallback_subject: str = ""
     fallback_body: str = ""
     variables: dict[str, str] = field(default_factory=dict)
+    domain_daily_max: int = 0          # teto por domínio de envio por dia (0 = sem teto)
+    sender_cooldown_hours: float = 6   # caixa que bateu limite/bloqueio descansa esse tempo
+    verify: bool = True                # verificação paga do endereço antes do envio (se configurada)
+    allow_catch_all: bool = False      # domínio que aceita qualquer endereço: não dá para saber se existe
 
     @property
     def consent_required(self) -> bool:
@@ -195,6 +254,10 @@ def _profile(name: str, raw: dict[str, Any], email: dict[str, Any]) -> EmailProf
         max_complaint_rate=float(email.get("max_complaint_rate", 0.001)),
         min_sample=int(email.get("min_sample", 50)),
         max_emails_per_contact_30d=int(email.get("max_emails_per_contact_30d", 3)),
+        domain_daily_max=int(email.get("domain_daily_max", 0)),
+        sender_cooldown_hours=float(email.get("sender_cooldown_hours", 6)),
+        verify=bool(email.get("verify", True)),
+        allow_catch_all=bool(email.get("allow_catch_all", False)),
         skip_free_mail=bool(email.get("skip_free_mail", audience == "cold")),
         skip_role_accounts=bool(email.get("skip_role_accounts", audience == "cold")),
         allowed_tlds=tuple(str(t).lower().lstrip(".") for t in (email.get("allowed_tlds") or [])),
@@ -213,6 +276,22 @@ class EmailProfiles:
 
     def get(self, name: str) -> EmailProfile | None:
         return next((p for p in self.items if p.name == name), None)
+
+
+def attach_mailboxes(profiles: EmailProfiles, mailboxes: tuple[Mailbox, ...]) -> EmailProfiles:
+    """Acrescenta as caixas do CSV como remetentes dos perfis indicados (transporte = a própria caixa)."""
+    from dataclasses import replace
+    known = {p.name for p in profiles.items}
+    unknown = sorted({m.profile for m in mailboxes} - known)
+    if unknown:
+        raise ValueError(f"caixas para perfil sem seção email: {', '.join(unknown)}")
+    items = []
+    for p in profiles.items:
+        extra = [Sender(address=m.address, name=m.name or (p.senders[0].name if p.senders else ""),
+                        transport=m.server.name) for m in mailboxes if m.profile == p.name]
+        have = {s.address for s in p.senders}
+        items.append(replace(p, senders=p.senders + tuple(s for s in extra if s.address not in have)) if extra else p)
+    return EmailProfiles(labels=profiles.labels, items=tuple(items))
 
 
 def load_email_profiles(path: str | Path) -> EmailProfiles:

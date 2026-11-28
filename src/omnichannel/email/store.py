@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS email_events (
     detail TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS email_verifications (
+    email TEXT PRIMARY KEY,
+    result TEXT NOT NULL,
+    checked_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS email_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -151,6 +156,20 @@ class EmailStore:
     def sent_since(self, sender: str, since: datetime) -> int:
         return self.conn.execute(f"SELECT COUNT(*) FROM emails WHERE sender=? AND status IN {SENT_STATES} "
                                  "AND sent_at>=?", (sender, now_iso(since))).fetchone()[0]
+
+    def sent_since_domain(self, domain: str, since: datetime) -> int:
+        return self.conn.execute(f"SELECT COUNT(*) FROM emails WHERE sender LIKE ? AND status IN {SENT_STATES} "
+                                 "AND sent_at>=?", (f"%@{domain.lower()}", now_iso(since))).fetchone()[0]
+
+    def verification(self, email: str, since: datetime) -> str | None:
+        row = self.conn.execute("SELECT result FROM email_verifications WHERE email=? AND checked_at>=?",
+                                (email.lower(), now_iso(since))).fetchone()
+        return row[0] if row else None
+
+    def save_verification(self, email: str, result: str) -> None:
+        self._exec("INSERT INTO email_verifications (email, result, checked_at) VALUES (?,?,?) "
+                   "ON CONFLICT(email) DO UPDATE SET result=excluded.result, checked_at=excluded.checked_at",
+                   (email.lower(), result, now_iso()))
 
     def last_send_at(self, sender: str) -> datetime | None:
         row = self.conn.execute(f"SELECT MAX(sent_at) FROM emails WHERE sender=? AND status IN {SENT_STATES}",

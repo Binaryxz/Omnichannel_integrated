@@ -36,7 +36,9 @@ def build_service() -> VoiceService:
 def build_email_service(voice: VoiceService):
     """Canal de e-mail com o mesmo banco e o mesmo Chatwoot das ligações. None se não há perfil de e-mail."""
     import os
-    from .email.config import EmailSettings, load_email_profiles
+    from .email.config import EmailSettings, attach_mailboxes, load_email_profiles
+    from .email.inbox import InboxServer
+    from .email.verify import build_verifier
     from .email.service import EmailService
     from .email.store import EmailStore
     from .email.transports import build_transports
@@ -44,6 +46,7 @@ def build_email_service(voice: VoiceService):
     if not profiles.items:
         return None
     settings = EmailSettings.from_env()
+    profiles = attach_mailboxes(profiles, settings.mailboxes)
     writer = None
     if os.environ.get("EMAIL_AI", "on").strip().lower() not in ("off", "0", "false", "nao", "não"):
         try:
@@ -52,7 +55,10 @@ def build_email_service(voice: VoiceService):
         except Exception as exc:  # sem SDK ou sem credencial: usa o modelo de reserva
             logging.getLogger("omnichannel.email").warning("IA desligada: %s", exc)
     return EmailService(settings, profiles, EmailStore(voice.store.conn, voice.store.lock),
-                        build_transports(settings), writer, voice.cw)
+                        build_transports(settings), writer, voice.cw,
+                        verifier=build_verifier(settings.verify_provider, settings.verify_api_key),
+                        inboxes=[InboxServer(m.address, m.imap_host, m.imap_port, m.server.username, m.server.password)
+                                 for m in settings.mailboxes if m.imap_host])
 
 
 def cmd_email(voice: VoiceService, args) -> int:
@@ -65,7 +71,15 @@ def cmd_email(voice: VoiceService, args) -> int:
         s = email.settings
         problems = 0
         print(f"EMAIL_MODE={s.mode} · IA {'ligada (' + s.anthropic_model + ')' if email.writer else 'desligada'} · "
-              f"SMTP: {', '.join(s.smtp_servers) or 'nenhum'}")
+              f"{len(s.mailboxes)} caixa(s) em EMAIL_MAILBOXES_FILE · verificação "
+              f"{s.verify_provider if email.verifier else 'desligada (EMAIL_VERIFY / EMAIL_VERIFY_API_KEY)'}")
+        if not email.verifier:
+            print("  sem verificação paga: em lista fria o bounce passa de 2% e as caixas caem")
+        no_imap = [m.address for m in s.mailboxes if not m.imap_host]
+        if no_imap:
+            problems += 1
+            print(f"  {len(no_imap)} caixa(s) sem imap_host: bounces e respostas dessas caixas não voltam "
+                  f"(ex.: {no_imap[0]})")
         for name, ok in (("EMAIL_PUBLIC_URL", s.public_url), ("EMAIL_UNSUBSCRIBE_SECRET", s.unsubscribe_secret),
                          ("EMAIL_WEBHOOK_TOKEN", s.webhook_token)):
             if not ok:
@@ -83,8 +97,10 @@ def cmd_email(voice: VoiceService, args) -> int:
             for snd in p.senders:
                 why = email.usable_transport(p, snd)
                 st = email.sender_status(p, snd)
+                rest = email.resting(snd.address)
                 print(f"    {snd.address} via {snd.transport}: " + (f"NÃO USA ({why})" if why else
-                      f"dia {st['days_active']} do aquecimento, {st['sent_today']}/{st['cap_today']} hoje"))
+                      f"dia {st['days_active']} do aquecimento, {st['sent_today']}/{st['cap_today']} hoje"
+                      + (f" · DESCANSANDO até {rest}" if rest else "")))
                 problems += bool(why)
             for domain in sorted({snd.domain for snd in p.senders}):
                 print(f"    DNS {domain}:")
@@ -116,6 +132,9 @@ def cmd_email(voice: VoiceService, args) -> int:
         for r in rows:
             print(f"=== #{r['id']} {r['status']} para {r['email']} de {r['sender']} ({r['content_source']})\n"
                   f"Assunto: {r['subject']}\n\n{r['body']}\n")
+        return 0
+    if args.ecmd == "caixas":
+        print(json.dumps(email.poll_inboxes(force=True), ensure_ascii=False))
         return 0
     if args.ecmd == "rodar":
         print(json.dumps(email.tick(), ensure_ascii=False))
@@ -303,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--campanha", type=int)
         p.add_argument("--limite", type=int, default=30 if name == "fila" else 5)
     e.add_parser("rodar", help="processa a fila uma vez")
+    e.add_parser("caixas", help="lê agora as caixas de prospecção (bounces e respostas)")
     p = e.add_parser("brevo", help="conta, domínio de envio (DNS pedido) e webhook no Brevo")
     p.add_argument("--criar-dominio", action="store_true", help="cria no Brevo os domínios dos remetentes")
     p.add_argument("--autenticar", action="store_true", help="pede ao Brevo para conferir o DNS")

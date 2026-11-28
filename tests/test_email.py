@@ -362,3 +362,191 @@ def test_brevo_transport_and_dns_records():
                                         "brevo_code": {"type": "TXT", "host_name": "@", "value": "brevo-code:1",
                                                        "status": True}}})
     assert ("TXT", "mail._domainkey", "k=rsa", "falta") in recs and recs[1][3] == "ok"
+
+
+# ---- caixas de prospecção (Infraforge), verificação e limites ------------------------------------
+from omnichannel.email.config import attach_mailboxes, load_mailboxes  # noqa: E402
+from omnichannel.email.transports import classify_smtp  # noqa: E402
+
+
+def test_smtp_errors_split_sender_from_recipient():
+    assert classify_smtp(550, b"5.1.1 <x@acme.com>: user unknown") == "recipient"
+    assert classify_smtp(550, "Mailbox not found") == "recipient"
+    assert classify_smtp(550, "5.4.6 Unusual sending activity detected. Please try after sometime") == "sender"
+    assert classify_smtp(554, "Your daily sending limit has been exceeded") == "sender"
+    assert classify_smtp(535, "Authentication failed") == "sender"
+    assert classify_smtp(451, "Temporary local problem") == "temporary"
+    assert classify_smtp(421, "Too many messages, rate limit") == "sender"
+
+
+def test_mailboxes_csv_become_senders(tmp_path):
+    path = tmp_path / "mailboxes.csv"
+    path.write_text("perfil,endereco,nome,host,porta,usuario,senha,seguranca\n"
+                    "# comentário\n"
+                    "binary_br,Aline@Prosp1.com,Aline,smtp.prosp.test,,,s1,starttls\n"
+                    "binary_br,bia@prosp2.com,,smtp.prosp.test,465,bia-user,s2,ssl\n", encoding="utf-8")
+    boxes = load_mailboxes(str(path))
+    assert [(b.address, b.server.port, b.server.username) for b in boxes] == [
+        ("aline@prosp1.com", 587, "aline@prosp1.com"), ("bia@prosp2.com", 465, "bia-user")]
+    profiles = attach_mailboxes(EmailProfiles(EmailLabels(), (make_eprofile(senders=()),)), boxes)
+    senders = profiles.get("binary_br").senders
+    assert [(s.address, s.transport, s.name) for s in senders] == [
+        ("aline@prosp1.com", "aline@prosp1.com", "Aline"), ("bia@prosp2.com", "bia@prosp2.com", "")]
+    with pytest.raises(ValueError):
+        attach_mailboxes(EmailProfiles(EmailLabels(), ()), boxes)
+
+
+def test_sender_limit_rests_mailbox_and_keeps_recipient(eenv, tmp_path):
+    svc, _cw, transports, clock = eenv()
+    svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, ["a@acme.com.br,A,Acme,,"]))
+    transports["mta"].fail = TransportError("SMTP 550: unusual sending activity", kind="sender")
+    svc.tick()
+    row = svc.store.recent(1)[0]
+    first = row["sender"]
+    assert row["status"] == "queued" and row["attempts"] == 0 and not svc.store.suppressed("a@acme.com.br")
+    assert svc.resting(first) and row["subject"]
+    transports["mta"].fail = None
+    clock.now += timedelta(minutes=2)
+    svc.tick()
+    assert transports["mta"].sent[-1].sender.address != first
+    assert svc.writer.prompts and len(svc.writer.prompts) == 1  # texto reaproveitado, IA chamada uma vez
+
+
+def test_domain_daily_cap(eenv, tmp_path):
+    p = make_eprofile(domain_daily_max=1, senders=(Sender("a@d1.example.com", "A", "mta"),
+                                                    Sender("b@d1.example.com", "B", "mta"),
+                                                    Sender("c@d2.example.com", "C", "mta")))
+    svc, _cw, transports, _ = eenv(profile=p)
+    svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, [f"p{i}@acme{i}.com.br,P,A,," for i in range(3)]))
+    svc.tick()
+    assert sorted(m.sender.domain for m in transports["mta"].sent) == ["d1.example.com", "d2.example.com"]
+
+
+class FakeVerifier:
+    def __init__(self, results):
+        self.results = results
+        self.calls = []
+
+    def verify(self, email):
+        self.calls.append(email)
+        return self.results.get(email, "ok")
+
+
+def test_paid_verification_rules_and_cache(eenv, tmp_path):
+    svc, _cw, transports, clock = eenv(profile=make_eprofile(min_gap_seconds=0,
+                                                               warmup=Warmup(start=10, step=0, daily_max=10)))
+    svc.verifier = FakeVerifier({"bad@acme.com.br": "invalid", "all@catch.com.br": "catch_all",
+                                 "hmm@acme.com.br": "unknown"})
+    rows = ["ok@acme.com.br,O,A,,", "bad@acme.com.br,B,A,,", "all@catch.com.br,C,A,,", "hmm@acme.com.br,H,A,,"]
+    svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, rows))
+    svc.tick()
+    by = {r["email"]: r for r in svc.store.recent(10)}
+    assert [m.to_email for m in transports["mta"].sent] == ["ok@acme.com.br"]
+    assert by["bad@acme.com.br"]["status"] == "blocked" and svc.store.suppressed("bad@acme.com.br")
+    assert "catch-all" in by["all@catch.com.br"]["last_error"]
+    assert by["hmm@acme.com.br"]["status"] == "queued"
+    svc.campaign_from_csv("binary_br", "c2", csv_file(tmp_path, ["ok@acme.com.br,O,A,,"]))
+    calls = len(svc.verifier.calls)
+    clock.now += timedelta(minutes=5)
+    svc.tick()
+    assert svc.verifier.calls.count("ok@acme.com.br") == 1 and len(svc.verifier.calls) == calls  # cache
+
+
+def test_millionverifier_parsing():
+    import httpx
+    from omnichannel.email.verify import MillionVerifier
+
+    def handler(request):
+        email = request.url.params["email"]
+        assert request.url.params["api"] == "KEY"
+        if email == "x@a.com":
+            return httpx.Response(200, json={"email": email, "result": "ok", "resultcode": 1})
+        if email == "y@a.com":
+            return httpx.Response(200, json={"email": email, "resultcode": 6})
+        return httpx.Response(500, text="erro")
+
+    mv = MillionVerifier("KEY", base_url="https://mv.test", transport=httpx.MockTransport(handler))
+    assert (mv.verify("x@a.com"), mv.verify("y@a.com"), mv.verify("z@a.com")) == ("ok", "invalid", "unknown")
+
+
+# ---- leitura das caixas (IMAP): bounces e respostas ------------------------------------------------
+import email as email_lib  # noqa: E402
+from email.policy import default as _default_policy  # noqa: E402
+
+from omnichannel.email.inbox import InboxServer, parse_bounce, parse_reply  # noqa: E402
+
+
+def _msg(raw: str):
+    return email_lib.message_from_string(raw, policy=_default_policy)
+
+
+def dsn_for(recipient: str, message_id: str):
+    return _msg(f"""From: Mail Delivery System <MAILER-DAEMON@mx.prosp.test>
+To: aline@contato.example.com
+Subject: Undelivered Mail Returned to Sender
+Message-ID: <dsn-1@mx.prosp.test>
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="B"
+
+--B
+Content-Type: text/plain
+
+Não foi possível entregar.
+--B
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.prosp.test
+
+Final-Recipient: rfc822; {recipient}
+Action: failed
+Status: 5.1.1
+Diagnostic-Code: smtp; 550 5.1.1 user unknown
+
+--B
+Content-Type: text/rfc822-headers
+
+Message-ID: {message_id}
+Subject: Acme e o atendimento digital
+
+--B--
+""")
+
+
+def reply_to(message_id: str, text: str, subject="Re: Acme e o atendimento digital", extra=""):
+    return _msg(f"From: Maria <maria@acme.com.br>\nTo: aline@contato.example.com\nSubject: {subject}\n"
+                f"Message-ID: <r1@acme.com.br>\nIn-Reply-To: {message_id}\n{extra}"
+                f"Content-Type: text/plain; charset=utf-8\n\n{text}\n\nEm ter., Aline escreveu:\n> texto antigo\n")
+
+
+def test_parsers_bounce_reply_and_autoreply():
+    b = parse_bounce(dsn_for("x@acme.com.br", "<abc@contato.example.com>"))
+    assert b.recipient == "x@acme.com.br" and b.message_id == "<abc@contato.example.com>" and "5.1.1" in b.detail
+    assert parse_bounce(reply_to("<abc@x>", "Oi")) is None
+    r = parse_reply(reply_to("<abc@contato.example.com>", "Oi Aline, pode me ligar amanhã?"))
+    assert r.from_email == "maria@acme.com.br" and not r.opt_out and "texto antigo" not in r.text
+    assert parse_reply(reply_to("<abc@x>", "Por favor me remova da lista")).opt_out
+    assert parse_reply(reply_to("<abc@x>", "Estou de férias", subject="Resposta automática: Acme")) is None
+    assert parse_reply(reply_to("<abc@x>", "ausente", extra="Auto-Submitted: auto-replied\n")) is None
+
+
+def test_poll_inboxes_bounce_and_reply_stop_sending(eenv, tmp_path):
+    svc, cw, transports, clock = eenv()
+    cw.add(10, email="maria@acme.com.br", labels=["prospect"])
+    svc.campaign_from_label("binary_br", "c1", "prospect")
+    svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, ["x@outra.com.br,X,Outra,,"]))
+    svc.tick()
+    sent = {m.to_email: m for m in transports["mta"].sent}
+    inbox = {"messages": [dsn_for("x@outra.com.br", sent["x@outra.com.br"].message_id),
+                          reply_to(sent["maria@acme.com.br"].message_id, "Oi Aline, tenho interesse sim.")]}
+    svc.inboxes = [InboxServer("aline@contato.example.com", "imap.test", 993, "u", "p")]
+    svc._fetch = lambda box, last: (inbox["messages"], "1:2")
+    out = svc.poll_inboxes(force=True)
+    assert out == {"bounces": 1, "replies": 1}
+    assert svc.store.suppressed("x@outra.com.br") and svc.store.get_state("imap:aline@contato.example.com") == "1:2"
+    assert "email-respondeu" in cw.label_store[10]
+    assert any("respondeu o e-mail" in n and "tenho interesse" in n for _, n in cw.notes)
+    svc._fetch = lambda box, last: ([], last)
+    svc.campaign_from_label("binary_br", "c2", "prospect")
+    clock.now += timedelta(minutes=5)
+    svc.tick()
+    assert "já respondeu" in svc.store.recent(1)[0]["last_error"]
