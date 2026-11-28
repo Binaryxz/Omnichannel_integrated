@@ -57,7 +57,7 @@ profiles:
       telephony: whatsapp
     whatsapp:
       meta_token_env: META_TOKEN_BM2
-      permission_template: bxz_eu_call_permission_en
+      permission_template: bxz_eu_followup_call_en   # criado em 28/11 (em análise na Meta)
       template_language: en
       numbers:
         101: "795044843696437"      # Sales +353 89 977 5363 · WABA 1138303241060350
