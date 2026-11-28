@@ -17,6 +17,15 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   isso não há ligação iniciada pela empresa). Conferir no WhatsApp Manager → Configurações →
   Pagamentos. O token atual não consegue ler isso (a Meta pede permissão de BSP).
 - O caminho de volta funcionou: etiqueta `ligacao-falhou` e nota privada na conversa.
+- Diagnóstico: o Gabriel confirmou que a WABA tem forma de pagamento. **Ligação direta pela API da
+  Meta (POST /{phone_number_id}/calls com SDP do aiortc) foi ACEITA** e tocou no celular dele
+  (encerrada em seguida). Número, permissão e pagamento estão certos: a falha é na ElevenLabs.
+- Agente atribuído ao número na ElevenLabs (com OK do Gabriel; chamadas recebidas passam a ser
+  atendidas pela IA, mensagens continuam desligadas). Mesmo assim, erro 138038 de novo.
+- Ligações que falharam (para o suporte da ElevenLabs): conv_8301m8hjt23fe0z8dbmqnn92hfb8,
+  conv_1701m8hk0rxjf0b8p51sm4hxym6p, conv_5601m8hk319sewe9na5exkv7zn2s.
+- Detalhe estranho: a ElevenLabs mostra business_account_id 1495326749480007 (inscrito o app
+  "ElevenLabs Agents"); o Chatwoot usa 1358750909221624 (app "chatwoot") para o mesmo número.
 
 ## 2026-11-28 (4): modelos de retorno + primeira tentativa no número de teste
 
