@@ -101,6 +101,13 @@ def _variables(conv: dict) -> dict[str, str]:
     return {str(k): str(v) for k, v in (init.get("dynamic_variables") or {}).items()}
 
 
+def _failure_reason(metadata: dict) -> str | None:
+    err = metadata.get("error") or {}
+    if isinstance(err, dict) and (err.get("reason") or err.get("code")):
+        return f"{err.get('reason') or 'erro'} (código {err.get('code')})"
+    return metadata.get("termination_reason") or None
+
+
 def parse_conversation(conv: dict) -> CallOutcome:
     """Converte o corpo de uma conversa da ElevenLabs (webhook `data` ou GET) num resultado."""
     transcript = [(str(t.get("role") or "?"), str(t.get("message") or "").strip())
@@ -131,7 +138,7 @@ def parse_conversation(conv: dict) -> CallOutcome:
         duration_secs=metadata.get("call_duration_secs"),
         transcript=transcript,
         data=data,
-        failure_reason=metadata.get("termination_reason") or None,
+        failure_reason=_failure_reason(metadata),
         variables=_variables(conv),
     )
 

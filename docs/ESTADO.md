@@ -2,6 +2,22 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (5): ElevenLabs conectada e primeira ligação real
+
+- O Gabriel importou a NewSales3 na ElevenLabs (ElevenAgents → WhatsApp). O Chatwoot continua
+  inscrito na conta do WhatsApp (dois apps lado a lado). Na ElevenLabs, "enable_messaging" e
+  resposta em áudio foram **desligados** por API (ela só cuida de ligações).
+- Agente de voz criado por API: `agent_6601m8hjskdhftfsf5cz5mvfvkrh` ("Aline · Binary XZ
+  (WhatsApp)", voz Isabela pt, eleven_flash_v2_5, coleta interesse/prazo/periodo_reuniao/email/
+  nao_ligar, encerra a ligação sozinho). Sem agente atribuído ao número: chamadas recebidas
+  continuam recusadas.
+- Ligação de teste pelo plugin (conversa 260914 → +55 11 97064-2908): a ElevenLabs aceitou, a
+  **Meta recusou: erro 138038 "WhatsApp could not place the call"** (permissão estava aceita).
+  Suspeita principal: **conta do WhatsApp sem forma de pagamento** (a ElevenLabs avisa que sem
+  isso não há ligação iniciada pela empresa). Conferir no WhatsApp Manager → Configurações →
+  Pagamentos. O token atual não consegue ler isso (a Meta pede permissão de BSP).
+- O caminho de volta funcionou: etiqueta `ligacao-falhou` e nota privada na conversa.
+
 ## 2026-11-28 (4): modelos de retorno + primeira tentativa no número de teste
 
 - Modelos criados (MARKETING, com CALL_PERMISSION_REQUEST), **em análise na Meta**:

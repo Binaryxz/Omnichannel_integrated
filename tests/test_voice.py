@@ -277,3 +277,9 @@ def test_whatsapp_requires_contact_to_have_written(env):
     cw.add(10, labels=["ligar"], inbox_id=66)
     cw.messages = lambda _c: [{"message_type": 1, "content": "oi, aqui é a Binary XZ"}]
     assert service.request_call(2, 10)["status"] == "blocked" and not provider.calls
+
+
+def test_failure_reason_from_whatsapp_error():
+    out = parse_conversation({"conversation_id": "c", "status": "failed", "transcript": [], "metadata": {
+        "error": {"code": 138038, "reason": "WhatsApp could not place the call."}}})
+    assert out.status == "failed" and "138038" in out.failure_reason

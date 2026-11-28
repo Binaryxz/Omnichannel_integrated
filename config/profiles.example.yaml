@@ -21,7 +21,7 @@ profiles:
       account_id: 2
       inbox_ids: [107, 66, 106]     # todas as caixas WhatsApp oficiais da conta 2
     elevenlabs:
-      agent_id: ""                  # agente de voz criado com prompts/binary_br.md
+      agent_id: agent_6601m8hjskdhftfsf5cz5mvfvkrh   # "Aline · Binary XZ (WhatsApp)", voz Isabela (pt)
       telephony: whatsapp
     whatsapp:
       meta_token_env: META_TOKEN_BM1
