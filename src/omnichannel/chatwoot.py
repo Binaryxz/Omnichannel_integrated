@@ -38,10 +38,23 @@ class Chatwoot:
     def conversation(self, conversation_id: int) -> dict:
         return self._req("GET", f"/conversations/{conversation_id}")
 
-    def messages(self, conversation_id: int) -> list[dict]:
-        """Página mais recente de mensagens, em ordem cronológica."""
-        data = self._req("GET", f"/conversations/{conversation_id}/messages")
-        return sorted(data.get("payload") or [], key=lambda m: m.get("created_at") or 0)
+    def messages(self, conversation_id: int, pages: int = 5) -> list[dict]:
+        """Mensagens mais recentes (até `pages` páginas de 20), em ordem cronológica."""
+        out: dict[int, dict] = {}
+        before = None
+        for _ in range(pages):
+            params = {"before": before} if before else None
+            batch = self._req("GET", f"/conversations/{conversation_id}/messages", params=params).get("payload") or []
+            if not batch:
+                break
+            out.update({m["id"]: m for m in batch if "id" in m})
+            oldest = min(m["id"] for m in batch if "id" in m)
+            if before is not None and oldest >= before:
+                break
+            before = oldest
+            if len(batch) < 20:
+                break
+        return sorted(out.values(), key=lambda m: m.get("created_at") or 0)
 
     def conversations_with_label(self, label: str) -> Iterator[dict]:
         page = 1

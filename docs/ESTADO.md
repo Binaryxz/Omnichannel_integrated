@@ -19,6 +19,17 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   Conferir no WhatsApp Manager / Business Manager: forma de pagamento da WABA 1358750909221624,
   status ativo, cartão aceitando cobrança internacional, saldo devedor, verificação da empresa.
 - Para voltar ao estado anterior: na Meta, `calling.sip.status` = DISABLED.
+- Depois do print do Gabriel (WABA 1495326749480007 "Take Tune Technologies LTDA - ElevenLabs":
+  Mastercard *0994, verificada, aprovada), a recusa por pagamento sumiu. Novo erro no SIP:
+  **400 "No allowed audio codec found in SDP"**: a Meta só aceita **Opus** no SIP e a ElevenLabs só
+  oferece G722/PCMU/PCMA/G729/AMR. Pelo SIP direto não dá.
+- SIP desligado de novo na Meta (SRTP de volta para DTLS). Integração WhatsApp da ElevenLabs
+  testada outra vez: **138038 de novo** (conv_2601m8hmdkjeek9b4xf6jf6vrpc7).
+- Caminho que resta para a IA falar: **ponte SIP com conversão de áudio** (FreeSWITCH, que tem Opus
+  nativo, ou Asterisk) num servidor público: Meta (Opus, TLS, SRTP SDES) ↔ ponte ↔ ElevenLabs
+  (PCMU/G722). Ou esperar o suporte da ElevenLabs para o 138038.
+- Correção no plugin: `Chatwoot.messages` lê até 5 páginas (antes só a última; notas de teste
+  escondiam a mensagem do contato e a proteção "nunca escreveu" bloqueava).
 
 ## 2026-11-28 (5): ElevenLabs conectada e primeira ligação real
 
