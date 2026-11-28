@@ -61,7 +61,7 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   (WhatsApp)", voz Isabela pt, eleven_flash_v2_5, coleta interesse/prazo/periodo_reuniao/email/
   nao_ligar, encerra a ligação sozinho). Sem agente atribuído ao número: chamadas recebidas
   continuam recusadas.
-- Ligação de teste pelo plugin (conversa 260914 → +55 11 97064-2908): a ElevenLabs aceitou, a
+- Ligação de teste pelo plugin (conversa 260914 → número de teste do Gabriel): a ElevenLabs aceitou, a
   **Meta recusou: erro 138038 "WhatsApp could not place the call"** (permissão estava aceita).
   Suspeita principal: **conta do WhatsApp sem forma de pagamento** (a ElevenLabs avisa que sem
   isso não há ligação iniciada pela empresa). Conferir no WhatsApp Manager → Configurações →
@@ -90,7 +90,7 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   - WABA 1138303241060350 (101, Europa): `bxz_eu_followup_call_en`.
   - Só valem para quem realmente escreveu: o plugin bloqueia a ligação pelo WhatsApp se o contato
     nunca mandou mensagem na conversa.
-- Teste no número do Gabriel (+55 11 97064-2908, contato 31, conversa 260914, caixa 107): pedido de
+- Teste no número do Gabriel (número de teste do Gabriel, contato 31, conversa 260914, caixa 107): pedido de
   permissão `permissao_ligacao_v1` enviado pelo Chatwoot e **recusado pela Meta (131049, limite de
   mensagens de marketing para esse usuário)**. Permissão continua `no_permission`.
   Caminho: o número de teste manda "oi" para a NewSales3 (+55 11 97968-5601), abrindo a janela de
