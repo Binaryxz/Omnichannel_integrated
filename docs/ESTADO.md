@@ -11,7 +11,10 @@ Atualize este arquivo no fim de cada sessão (mais recente em cima).
   (`ligacao_id`, `ligacao_perfil`, `ligacao_tentativas`, `ligacao_inicio`, `proxima_ligacao_em`) e a
   rodada reconstrói a fila a partir das etiquetas `ligacao-em-andamento` / `ligacao-sem-resposta` /
   `ligacao-falhou`. Teste cobre três sessões seguidas com banco vazio.
-- Cliente do Chatwoot aceita token injetado pelo proxy (segredo do ambiente para chat.binaryxz.com).
+- Cliente do Chatwoot aceita token injetado pelo proxy. **Segredo salvo no ambiente** (host
+  chat.binaryxz.com, cabeçalho api_access_token): rodada testada sem token no .env, ok.
+- Rodada real em dry-run na conversa de teste 260914: sábado → agendou para segunda 10h e avisou uma
+  vez. Etiqueta `ligar` removida depois do teste.
 - Bloqueio: a ElevenLabs ainda falha ao ligar (138038). Quando o suporte resolver: agendar a rodada
   (tarefa agendada de hora em hora, dias úteis, 10h–18h de São Paulo).
 
