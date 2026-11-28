@@ -32,6 +32,7 @@ class FakeChatwoot:
     def conversation(self, conv_id):
         conv = dict(self.conversations[conv_id])
         conv["labels"] = list(self.label_store[conv_id])
+        conv["custom_attributes"] = dict(self.attrs.get(conv_id, {}))
         return conv
 
     def messages(self, conv_id):

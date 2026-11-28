@@ -146,8 +146,8 @@ class VoiceService:
         return out
 
     # ---- ciclo do agendador -----------------------------------------------------------
-    def tick(self) -> None:
-        self.check_stale()
+    def tick(self, stale_minutes: int | None = None) -> None:
+        self.check_stale(stale_minutes)
         self.process_due()
 
     def process_due(self) -> None:
@@ -162,12 +162,13 @@ class VoiceService:
                 self.store.update(row["id"], last_error=str(exc)[:500],
                                   next_attempt_at=now_iso(self._clock() + timedelta(minutes=10)))
 
-    def check_stale(self) -> None:
+    def check_stale(self, stale_minutes: int | None = None) -> None:
         """Ligações sem webhook há muito tempo: consulta o resultado direto na ElevenLabs."""
         now = self._clock()
+        limit = self.settings.stale_call_minutes if stale_minutes is None else stale_minutes
         for row in self.store.calling():
             started = datetime.fromisoformat(row["started_at"]) if row["started_at"] else now
-            if now - started < timedelta(minutes=self.settings.stale_call_minutes):
+            if now - started < timedelta(minutes=limit):
                 continue
             try:
                 outcome = self.provider.get_outcome(row["provider_call_id"])
@@ -252,6 +253,9 @@ class VoiceService:
                           provider_call_id=started.provider_call_id, started_at=now_iso(now), last_error=None)
         cw.update_labels(conv_id, add={self.labels.in_progress},
                          remove={self.labels.trigger, self.labels.no_answer, self.labels.failed})
+        self._save_state(cw, conv_id, {"ligacao_id": started.provider_call_id, "ligacao_perfil": profile.name,
+                                       "ligacao_tentativas": attempt, "ligacao_inicio": now_iso(now),
+                                       "ultima_ligacao_status": "em_andamento", "proxima_ligacao_em": ""})
         how = {"whatsapp": "pelo WhatsApp; se o contato ainda não deu permissão, ele recebe o pedido de "
                            "permissão e a ligação sai quando aceitar",
                "meta": "pelo WhatsApp (conector próprio)"}.get(profile.telephony, f"por {profile.telephony}")
@@ -292,6 +296,57 @@ class VoiceService:
         self.store.update(row["id"], next_attempt_at=now_iso(now + timedelta(minutes=PERMISSION_CHECK_MINUTES)),
                           phone=phone, last_error="aguardando o contato permitir a ligação")
         return True
+
+    # ---- estado na conversa do Chatwoot (rodadas sem banco local) -------------------------
+    @staticmethod
+    def _save_state(cw: Chatwoot, conv_id: int, attrs: dict) -> None:
+        try:
+            cw.set_conversation_attributes(conv_id, attrs)
+        except Exception as exc:  # atributos são opcionais no Chatwoot; não perder a ligação por isso
+            log.warning("não gravei os atributos da conversa %s: %s", conv_id, exc)
+
+    def recover(self, account_id: int) -> dict:
+        """Reconstrói a fila a partir do Chatwoot (sessão nova do Claude, banco vazio):
+        ligações em andamento (etiqueta + atributo ligacao_id) e novas tentativas agendadas."""
+        cw = self.cw(account_id)
+        found = {"em_andamento": 0, "novas_tentativas": 0}
+        for conv in cw.conversations_with_label(self.labels.in_progress):
+            attrs = conv.get("custom_attributes") or {}
+            pid = str(attrs.get("ligacao_id") or "")
+            profile = self.profiles.resolve(account_id, conv.get("inbox_id"))
+            if not pid or profile is None or self.store.by_provider_id(pid) is not None:
+                continue
+            self.store.restore(profile=profile.name, account_id=account_id, conversation_id=conv["id"],
+                               status="calling", attempts=int(attrs.get("ligacao_tentativas") or 1),
+                               provider_call_id=pid, started_at=str(attrs.get("ligacao_inicio") or "") or
+                               now_iso(self._clock() - timedelta(hours=1)))
+            found["em_andamento"] += 1
+        for label in (self.labels.no_answer, self.labels.failed):
+            for conv in cw.conversations_with_label(label):
+                attrs = conv.get("custom_attributes") or {}
+                when = str(attrs.get("proxima_ligacao_em") or "")
+                profile = self.profiles.resolve(account_id, conv.get("inbox_id"))
+                if not when or profile is None or self.store.active_for(account_id, conv["id"]) is not None:
+                    continue
+                if self.labels.do_not_call in (conv.get("labels") or []):
+                    continue
+                self.store.restore(profile=profile.name, account_id=account_id, conversation_id=conv["id"],
+                                   status="queued", attempts=int(attrs.get("ligacao_tentativas") or 1),
+                                   next_attempt_at=when)
+                found["novas_tentativas"] += 1
+        return found
+
+    def round(self, account_ids: list[int], stale_minutes: int = 1) -> dict:
+        """Uma rodada completa, para rodar no Claude de tempos em tempos (sem servidor nem webhooks)."""
+        summary = {}
+        for account_id in account_ids:
+            recovered = self.recover(account_id)
+            requested = [r for r in self.enqueue_label(account_id, self.labels.trigger, "pedido pela etiqueta")
+                         if r.get("created")]
+            summary[account_id] = {**recovered, "pedidos_novos": len(requested)}
+        self.tick(stale_minutes)
+        summary["fila"] = [dict(r) for r in self.store.recent(20)]
+        return summary
 
     def permission_granted(self, wa_id: str) -> int:
         """O contato aceitou o pedido (webhook da Meta): antecipa as ligações que esperavam por ele."""
@@ -353,12 +408,10 @@ class VoiceService:
         cw.update_labels(conv_id, add=labels_to_add, remove={self.labels.in_progress, self.labels.trigger})
         cw.private_note(conv_id, format_outcome_note(outcome, attempt, profile.max_attempts if profile else attempt,
                                                      retry_at))
-        try:
-            cw.set_conversation_attributes(conv_id, {
-                "ultima_ligacao_status": outcome.status,
-                "ultima_ligacao_em": now_iso(self._clock()),
-                "ligacao_tentativas": attempt,
-            })
-        except Exception as exc:  # atributos são opcionais no Chatwoot; não perder o resultado por isso
-            log.warning("não gravei os atributos da conversa %s: %s", conv_id, exc)
+        self._save_state(cw, conv_id, {
+            "ultima_ligacao_status": outcome.status,
+            "ultima_ligacao_em": now_iso(self._clock()),
+            "ligacao_tentativas": attempt,
+            "proxima_ligacao_em": retry_at or "",
+        })
         return {"call_id": row["id"], "status": outcome.status, "retry_at": retry_at}

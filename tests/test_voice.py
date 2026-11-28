@@ -231,7 +231,7 @@ def test_example_profiles_load():
     profiles = load_profiles("config/profiles.example.yaml")
     assert profiles.resolve(2, 66).name == "binary_br"
     br = profiles.get("binary_br")
-    assert br.telephony == "meta" and br.caller_id(107) == "1177079652165138"
+    assert br.telephony == "whatsapp" and br.caller_id(107) == "1177079652165138"
     assert profiles.resolve(2, 59) is None  # caixa new fica de fora
     assert profiles.get("europa").consent.required
     assert not profiles.get("core").enabled
@@ -320,3 +320,31 @@ def test_meta_mode_gives_up_after_seven_days(env, monkeypatch):
     clock.now += timedelta(days=8)
     service.tick()
     assert service.store.get(call["call_id"])["status"] == "blocked"
+
+
+def test_round_without_local_database_recovers_from_chatwoot(env):
+    """Sessão nova do Claude (banco vazio): a rodada retoma do Chatwoot e grava o resultado."""
+    from omnichannel.config import Labels, Profiles
+    from omnichannel.service import VoiceService
+    from omnichannel.store import Store
+    from conftest import make_settings
+    service, cw, provider, clock = env()
+    cw.add(10, labels=["ligar"])
+    first = service.round([2])
+    assert first[2]["pedidos_novos"] == 1 and len(provider.calls) == 1
+    assert cw.attrs[10]["ligacao_id"] == "conv_1" and "ligacao-em-andamento" in cw.label_store[10]
+
+    fresh = VoiceService(make_settings(), Profiles(Labels(), (make_profile(),)), Store(":memory:"), provider,
+                         chatwoot_factory=lambda _a: cw, clock=clock)
+    provider.outcomes["conv_1"] = finished("conv_1", 999, answered=False)
+    clock.now += timedelta(minutes=5)
+    second = fresh.round([2])
+    assert second[2]["em_andamento"] == 1
+    assert "ligacao-sem-resposta" in cw.label_store[10] and cw.attrs[10]["proxima_ligacao_em"]
+
+    newer = VoiceService(make_settings(), Profiles(Labels(), (make_profile(),)), Store(":memory:"), provider,
+                         chatwoot_factory=lambda _a: cw, clock=clock)
+    clock.now += timedelta(hours=3)
+    third = newer.round([2])
+    assert third[2]["novas_tentativas"] == 1 and len(provider.calls) == 2
+    assert provider.calls[1].to_number == "+5511999990000"

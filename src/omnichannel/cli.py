@@ -173,6 +173,14 @@ def main(argv: list[str] | None = None) -> int:
                   f"{r['conversation_id']} tent. {r['attempts']} próx. {r['next_attempt_at'] or '-'} "
                   f"{r['last_error'] or ''}")
         return 0
+    if args.cmd == "rodada":
+        result = service.round(args.conta)
+        fila = result.pop("fila")
+        print(json.dumps(result, ensure_ascii=False))
+        for r in fila:
+            print(f"#{r['id']} {r['status']:<9} conversa {r['conversation_id']} tent. {r['attempts']} "
+                  f"{r['provider_call_id'] or ''} {r['last_error'] or ''}")
+        return 0
     if args.cmd == "rodar-fila":
         service.tick()
         return 0

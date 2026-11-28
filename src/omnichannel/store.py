@@ -74,6 +74,21 @@ class Store:
             self.conn.commit()
             return self.get(cur.lastrowid), True
 
+    def restore(self, *, profile: str, account_id: int, conversation_id: int, status: str, attempts: int,
+                provider_call_id: str | None = None, started_at: str | None = None,
+                next_attempt_at: str | None = None) -> int:
+        """Recria uma linha a partir do estado salvo na conversa do Chatwoot."""
+        ts = now_iso()
+        with self.lock:
+            cur = self.conn.execute(
+                "INSERT INTO calls (profile, account_id, conversation_id, reason, source, status, attempts, "
+                "provider_call_id, started_at, next_attempt_at, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (profile, account_id, conversation_id, "retomada pela rodada", "rodada", status, attempts,
+                 provider_call_id, started_at, next_attempt_at, ts, ts))
+            self.conn.commit()
+            return cur.lastrowid
+
     def get(self, call_id: int) -> sqlite3.Row:
         return self.conn.execute("SELECT * FROM calls WHERE id=?", (call_id,)).fetchone()
 

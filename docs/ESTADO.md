@@ -2,6 +2,19 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (8): tudo dentro do Claude (decisão final do Gabriel)
+
+- O Gabriel não quer servidor: "precisa rodar tudo em Claude". O perfil `binary_br` voltou para
+  `telephony: whatsapp` (a ElevenLabs liga e segura o áudio). O conector próprio fica no código
+  como alternativa.
+- Novo: `omnichannel rodada --conta 2`. Sem banco local: o estado vai para atributos da conversa
+  (`ligacao_id`, `ligacao_perfil`, `ligacao_tentativas`, `ligacao_inicio`, `proxima_ligacao_em`) e a
+  rodada reconstrói a fila a partir das etiquetas `ligacao-em-andamento` / `ligacao-sem-resposta` /
+  `ligacao-falhou`. Teste cobre três sessões seguidas com banco vazio.
+- Cliente do Chatwoot aceita token injetado pelo proxy (segredo do ambiente para chat.binaryxz.com).
+- Bloqueio: a ElevenLabs ainda falha ao ligar (138038). Quando o suporte resolver: agendar a rodada
+  (tarefa agendada de hora em hora, dias úteis, 10h–18h de São Paulo).
+
 ## 2026-11-28 (7): conector próprio (decisão do Gabriel)
 
 - Escolha: **conector próprio** rodando no **servidor do Chatwoot** (`voz.binaryxz.com`).

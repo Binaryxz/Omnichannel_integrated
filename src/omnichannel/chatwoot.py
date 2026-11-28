@@ -20,7 +20,8 @@ class Chatwoot:
         self.account_id = int(account_id)
         self.http = httpx.Client(
             base_url=f"{base_url.rstrip('/')}/api/v1/accounts/{self.account_id}",
-            headers={"api_access_token": api_token},
+            # Sem token no .env, o proxy da sessão do Claude injeta o segredo do ambiente.
+            headers={"api_access_token": api_token or "injected-by-proxy"},
             timeout=timeout,
             transport=transport,
         )

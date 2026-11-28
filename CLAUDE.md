@@ -12,7 +12,27 @@ Ordem combinada com o Gabriel:
 O objetivo é **ligar pelo WhatsApp** usando o número da caixa do Chatwoot (WhatsApp Cloud API da
 Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no código.
 
-**Decisão do Gabriel (28/11):** a ligação sai pelo **conector próprio** (`telephony: meta`):
+**Decisão do Gabriel (28/11, final): tudo roda dentro do Claude**, em rodadas, sem servidor
+próprio. A ElevenLabs faz a ligação pelo WhatsApp (`telephony: whatsapp`) e segura o áudio; o
+Claude dispara, acompanha e grava o resultado no Chatwoot. O estado de cada ligação fica na
+conversa do Chatwoot (atributos `ligacao_id`, `ligacao_tentativas`, `ligacao_inicio`,
+`proxima_ligacao_em` + etiquetas), então qualquer sessão nova retoma de onde a outra parou.
+Bloqueio atual: a ElevenLabs falha ao ligar (erro 138038, chamado aberto). Ver `docs/ESTADO.md`.
+
+## Rodada de ligações (quando o usuário disser "rodada de ligações", ou tarefa agendada)
+
+```bash
+bash start.sh   # só na primeira vez da sessão
+.venv/bin/omnichannel rodada --conta 2
+```
+A rodada: retoma do Chatwoot as ligações em andamento e as novas tentativas, pega as conversas com
+a etiqueta `ligar`, liga (respeitando horário, consentimento, `nao-ligar` e tentativas), consulta o
+resultado das que terminaram e grava nota + etiquetas na conversa. Mande ao Gabriel um resumo
+curto: quantas ligações, quem atendeu, interesse/e-mail coletados, falhas.
+Segredos na sessão: ElevenLabs, Meta (`graph.facebook.com`) e Chatwoot (`chat.binaryxz.com`,
+cabeçalho `api_access_token`) vêm dos segredos do ambiente; o `.env` fica sem tokens.
+
+**Alternativa com servidor (não escolhida agora):** o **conector próprio** (`telephony: meta`):
 o plugin liga direto pela Calling API da Meta (WebRTC, `aiortc`) e o agente de voz da ElevenLabs
 fala pela conexão em tempo real (WebSocket). A integração WhatsApp da ElevenLabs falhou (erro
 138038) e o SIP direto não serve (a Meta só aceita Opus). Roda no **servidor do Chatwoot**, em
