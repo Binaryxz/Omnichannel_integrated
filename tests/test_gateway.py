@@ -127,7 +127,7 @@ def test_call_end_to_end_with_real_webrtc_audio(monkeypatch):
                              el_transport=el_transport(), analysis_wait=5)
         gw.attach_loop(asyncio.get_running_loop())
         call_id = await gw.start_call_async(CallRequest(
-            agent_id="agent_x", phone_number_id="1177", telephony="meta", to_number="+5511970642908",
+            agent_id="agent_x", phone_number_id="1177", telephony="meta", to_number="+5511900000001",
             variables={"nome": "Maria"}))
         assert call_id == "wacid.TESTE" and "opus" in offers[0].lower()
 
@@ -224,12 +224,12 @@ def test_meta_webhook_parsing_and_signature():
         "metadata": {"phone_number_id": "1177"},
         "calls": [{"id": "wacid.A", "event": "terminate", "status": "COMPLETED", "duration": 42}],
         "statuses": [{"id": "wacid.A", "type": "call", "status": "RINGING", "recipient_id": "5511"}],
-        "messages": [{"from": "5511970642908", "type": "interactive", "interactive": {
+        "messages": [{"from": "5511900000001", "type": "interactive", "interactive": {
             "type": "call_permission_reply", "call_permission_reply": {"response": "accept"}}}]}}]}]}
     events = meta_api.call_events(payload)
     assert events[0]["event"] == "terminate" and events[0]["duration"] == 42
     assert events[1]["event"] == "status" and events[1]["status"] == "RINGING"
-    assert meta_api.permission_replies(payload) == ["5511970642908"]
+    assert meta_api.permission_replies(payload) == ["5511900000001"]
     body = json.dumps(payload).encode()
     sig = "sha256=" + hmac.new(b"segredo", body, hashlib.sha256).hexdigest()
     assert meta_api.verify_webhook_signature(body, sig, "segredo")
