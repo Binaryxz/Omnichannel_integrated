@@ -5,13 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "omnichannel-integrated"
 version = "0.1.0"
-description = "Plugin omnichannel dos agentes Binary XZ: ligações (Chatwoot + ElevenLabs), depois LinkedIn e e-mail"
+description = "Plugin omnichannel dos agentes Binary XZ: ligações (Chatwoot + ElevenLabs) e e-mail"
 requires-python = ">=3.10"
 dependencies = [
     "httpx>=0.27",
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "pyyaml>=6.0",
+    "dnspython>=2.6",
+    "anthropic>=2.14",
 ]
 
 [project.optional-dependencies]

@@ -6,8 +6,8 @@ de cada um, sempre a partir do **Chatwoot self-hosted** (`https://chat.binaryxz.
 
 Ordem combinada com o Gabriel:
 1. **Ligação pelo WhatsApp, a partir do Chatwoot** (em andamento: ver `docs/ESTADO.md`);
-2. LinkedIn;
-3. e-mail.
+2. **E-mail em massa** (código pronto em dry-run desde 28/11; falta infraestrutura: ver `docs/EMAIL.md`);
+3. LinkedIn.
 
 O objetivo é **ligar pelo WhatsApp** usando o número da caixa do Chatwoot (WhatsApp Cloud API da
 Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no código.
@@ -57,7 +57,10 @@ Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no códi
 - `src/omnichannel/meta.py`: chamadas ligadas no número e modelos com `CALL_PERMISSION_REQUEST`.
 - `src/omnichannel/server.py`: webhooks do Chatwoot e da ElevenLabs, `POST /calls`, agendador.
 - `src/omnichannel/client.py`: `request_call(...)` para os agentes.
-- `prompts/`: prompts dos agentes de voz. `tests/`: `pytest` (rodar antes de todo commit).
+- `src/omnichannel/email/`: disparo de e-mail em massa (ver `docs/EMAIL.md`): `service.py` (fila, regras,
+  rodízio de remetentes, aquecimento, pausa automática), `compose.py` (texto pela IA + revisão + modelo de
+  reserva), `message.py` (cabeçalhos, descadastro), `transports.py` (SMTP próprio, Brevo), `validate.py`.
+- `prompts/`: prompts dos agentes de voz e ofertas dos e-mails (`email_<perfil>.md`). `tests/`: `pytest` (rodar antes de todo commit).
 
 ## Como um agente pede ligação
 
@@ -77,3 +80,7 @@ Etiqueta `ligar` na conversa, nota privada `/ligar motivo...` ou `POST /calls`.
 - Binary BR: roteiro da Aline. O agente de voz nunca confirma reunião nem marca horário. A caixa
   new (59) é do Gabriel.
 - Nunca colocar tokens, telefones de clientes ou transcrições no Git.
+- E-mail: `EMAIL_MODE=dry-run` até o Gabriel mandar enviar; primeiro envio real só para endereços dele.
+  Prospecção fria nunca pelo Brevo/MailerSend (termos de uso): só por SMTP próprio no subdomínio de
+  prospecção. Sem descadastro (link + one-click), endereço físico e supressão, o e-mail não sai.
+  Listas e endereços de clientes nunca no Git.

@@ -20,5 +20,8 @@ echo "== Configuração"
 echo "== WhatsApp (Meta)"
 .venv/bin/omnichannel whatsapp || echo "(pendências acima)"
 
+echo "== E-mail"
+.venv/bin/omnichannel email check || echo "(pendências do e-mail acima)"
+
 echo "== Fila"
 .venv/bin/omnichannel fila --limite 10 || true

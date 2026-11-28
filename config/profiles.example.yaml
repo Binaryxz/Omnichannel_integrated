@@ -13,6 +13,14 @@ labels:
   blocked: ligacao-bloqueada
   do_not_call: nao-ligar            # nunca liga para conversas com esta etiqueta
 
+# E-mail: etiquetas que o canal de e-mail usa nas conversas do Chatwoot
+email_labels:
+  trigger: enviar-email             # quem colocar esta etiqueta põe o contato na campanha "chatwoot"
+  sent: email-enviado
+  bounced: email-invalido
+  blocked: email-bloqueado
+  opt_out: nao-enviar-email         # nunca envia e-mail para conversas com esta etiqueta
+
 profiles:
   # agent_monitor: prospecção Binary XZ no Brasil (roteiro da Aline). Conta 2.
   binary_br:
@@ -43,6 +51,44 @@ profiles:
     variables:
       empresa_nossa: Binary XZ
       atendente: Aline
+    # Prospecção fria no Brasil. Sai de um subdomínio só para isso (contato.binaryxz.com), por SMTP
+    # próprio (MTA): o Brevo e o MailerSend proíbem lista fria nos termos de uso.
+    email:
+      enabled: false                # ligar só depois do DNS do subdomínio e do MTA prontos
+      audience: cold
+      from_name: Aline · Binary XZ
+      transport: mta                # EMAIL_SMTP_MTA no .env
+      senders:                      # rodízio: cada caixa tem o próprio limite e aquecimento (a criar)
+        - aline@contato.binaryxz.com
+        - comercial@contato.binaryxz.com
+      reply_to: ""                  # vazio = responde para o remetente (precisa de MX no subdomínio)
+      bounce_address: bounces@contato.binaryxz.com
+      company_name: Binary XZ
+      physical_address: ""          # endereço da empresa no rodapé (obrigatório)
+      signature: "Aline\nBinary XZ · software sob medida"
+      brief_file: prompts/email_binary_br.md
+      ai_effort: medium
+      hours: "08:30-17:30"
+      warmup: {start: 10, step: 5, daily_max: 40}   # por remetente
+      hourly_max_per_sender: 8
+      min_gap_seconds: 240
+      max_emails_per_contact_30d: 2
+      max_bounce_rate: 0.03         # pausa o perfil acima disso (7 dias, mínimo 50 envios)
+      max_complaint_rate: 0.001
+      skip_free_mail: true          # B2B: não manda prospecção para gmail/hotmail
+      skip_role_accounts: true
+      fallback:                     # sai quando a IA falha ou o rascunho é reprovado
+        subject: "{{empresa}}: software sob medida em 90 dias"
+        body: |
+          Olá, {{primeiro_nome}}.
+
+          Sou a Aline, da Binary XZ. Desenvolvemos software sob medida (aplicativos, sistemas e automações)
+          com entrega até 10x mais rápida e cerca de 40% menos custo que um projeto tradicional.
+
+          Imagino que a {{empresa}} tenha processos que poderiam rodar com menos esforço manual. Se fizer
+          sentido, posso te mostrar em 20 minutos como costumamos fazer isso, no dia que for melhor para você.
+
+          Vale uma conversa?
 
   # agentic_prospeccao_europa: fintechs IE/UK/DE. Conta 8 (Binary XZ - Ireland).
   # O modelo de permissão do WhatsApp já pede o consentimento para a chamada, mas o perfil
@@ -75,6 +121,23 @@ profiles:
     variables:
       empresa_nossa: Binary XZ
       atendente: Aline
+    # Europa: só com consentimento explícito (GDPR/ePrivacy). Fluxo separado do frio.
+    email:
+      enabled: false
+      audience: consent
+      language: en
+      from_name: Aline · Binary XZ
+      transport: brevo
+      senders: [aline@news.binaryxz.com]
+      company_name: Binary XZ
+      physical_address: ""
+      signature: "Aline\nBinary XZ"
+      brief_file: prompts/email_europa.md
+      consent:
+        label: email-ok
+        contact_attribute: email_consent
+      warmup: {start: 20, step: 10, daily_max: 150}
+      max_emails_per_contact_30d: 3
 
   # agent_monitor_core: a regra do repositório hoje é "sem reunião, atendimento só por WhatsApp
   # e e-mail" e os leads ficam no Wati. Desligado até essa regra mudar.
@@ -97,3 +160,28 @@ profiles:
     max_attempts: 2
     retry_after_minutes: 240
     max_concurrent_calls: 1
+
+# Perfis só de e-mail (não ligam).
+email_profiles:
+  # Newsletter: só quem se inscreveu (atributo newsletter_opt_in no contato ou coluna consentimento no CSV).
+  newsletter:
+    chatwoot:
+      account_id: 2
+    email:
+      enabled: false
+      audience: newsletter
+      from_name: Binary XZ
+      transport: brevo
+      senders: [novidades@news.binaryxz.com]
+      company_name: Binary XZ
+      physical_address: ""
+      signature: "Equipe Binary XZ"
+      brief_file: prompts/email_newsletter.md
+      consent:
+        contact_attribute: newsletter_opt_in
+      warmup: {start: 50, step: 50, daily_max: 2000}
+      hourly_max_per_sender: 400
+      min_gap_seconds: 2
+      max_emails_per_contact_30d: 4
+      skip_free_mail: false
+      skip_role_accounts: false

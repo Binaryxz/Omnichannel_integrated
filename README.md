@@ -4,7 +4,7 @@ Plugin que dá novos canais de contato aos agentes da Binary XZ (`agent_monitor`
 `agent_monitor_core`, `agentic_prospeccao_europa`...), a partir do **Chatwoot self-hosted**
 (`chat.binaryxz.com`). O primeiro canal é a **ligação pelo WhatsApp**: o pedido sai da conversa do
 Chatwoot, o número da própria caixa (WhatsApp Cloud API) liga para o contato, um agente de voz da
-**ElevenLabs** conversa, e o resultado volta para a mesma conversa. Depois vêm LinkedIn e e-mail.
+**ElevenLabs** conversa, e o resultado volta para a mesma conversa. Também dispara **e-mail em massa** com regras de credibilidade (ver `docs/EMAIL.md`). Depois vem LinkedIn.
 
 Pelo WhatsApp, a empresa só liga para quem deu permissão. Se ainda não deu, o contato recebe o
 modelo de pedido de permissão (`permissao_ligacao_v1` na NewSales3) e a ligação sai quando ele

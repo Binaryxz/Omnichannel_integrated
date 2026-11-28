@@ -5,6 +5,14 @@
   POST /webhooks/elevenlabs           resultado das ligações (assinatura HMAC)
   POST /calls                         pedido de ligação vindo de um agente (Authorization: Bearer ...)
   GET  /calls                         últimas ligações da fila (Authorization: Bearer ...)
+
+E-mail (quando o canal está configurado):
+  POST /webhooks/email/brevo?token=...   eventos do Brevo (bounce, spam, descadastro...)
+  POST /webhooks/email/mta?token=...     eventos do MTA próprio (formato do KumoMTA ou {event,email,message_id})
+  GET  /email/unsubscribe?t=...          página de descadastro
+  POST /email/unsubscribe?t=...          descadastro em um clique (RFC 8058)
+  POST /emails                           e-mail para uma conversa ou endereço (Authorization: Bearer ...)
+  GET  /emails                           últimos e-mails da fila (Authorization: Bearer ...)
 """
 from __future__ import annotations
 
@@ -16,8 +24,10 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from .email.service import EmailService
 from .service import VoiceService
 from .voice.elevenlabs import parse_webhook, verify_signature
 
@@ -30,6 +40,48 @@ class CallIn(BaseModel):
     account_id: int
     conversation_id: int
     reason: str = ""
+
+
+class EmailIn(BaseModel):
+    profile: str
+    campaign: str = "api"
+    brief: str = ""
+    account_id: int | None = None
+    conversation_id: int | None = None
+    email: str | None = None
+    name: str = ""
+    context: dict[str, str] = {}
+
+
+UNSUB_PAGE = """<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Descadastro</title></head>
+<body style="font-family:Arial,sans-serif;max-width:520px;margin:48px auto;padding:0 16px;color:#222">{body}</body></html>"""
+
+
+def brevo_events(payload: Any) -> list[tuple[str, str, str, str]]:
+    items = payload if isinstance(payload, list) else [payload]
+    return [(str(i.get("event") or ""), str(i.get("email") or ""), str(i.get("message-id") or i.get("message_id") or ""),
+             str(i.get("reason") or "")) for i in items if isinstance(i, dict)]
+
+
+def mta_events(payload: Any) -> list[tuple[str, str, str, str]]:
+    """Formato simples {event, email, message_id, detail} ou registro de log do KumoMTA."""
+    out = []
+    for i in payload if isinstance(payload, list) else [payload]:
+        if not isinstance(i, dict):
+            continue
+        if "type" in i and "recipient" in i:  # KumoMTA log hook
+            kind = str(i["type"])
+            code = int((i.get("response") or {}).get("code") or 0)
+            event = {"Bounce": "hard_bounce" if code >= 500 else "soft_bounce", "Feedback": "complaint",
+                     "TransientFailure": "soft_bounce", "Delivery": "delivered"}.get(kind, kind.lower())
+            headers = i.get("headers") or {}
+            ref = str(headers.get("Message-ID") or headers.get("Message-Id") or i.get("id") or "")
+            out.append((event, str(i["recipient"]), ref, str((i.get("response") or {}).get("content") or "")))
+        else:
+            out.append((str(i.get("event") or ""), str(i.get("email") or ""), str(i.get("message_id") or ""),
+                        str(i.get("detail") or "")))
+    return out
 
 
 def trigger_from_chatwoot(payload: dict[str, Any], trigger_label: str) -> tuple[int, int, int | None, str] | None:
@@ -52,7 +104,7 @@ def trigger_from_chatwoot(payload: dict[str, Any], trigger_label: str) -> tuple[
     return None
 
 
-def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
+def create_app(service: VoiceService, run_scheduler: bool = True, email: EmailService | None = None) -> FastAPI:
     settings = service.settings
     lock = threading.RLock()
     stop = threading.Event()
@@ -71,6 +123,11 @@ def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
                 guarded(service.tick)
             except Exception:
                 pass
+            if email is not None:
+                try:
+                    guarded(email.tick)
+                except Exception:
+                    pass
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -102,6 +159,8 @@ def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
         if not token or not hmac.compare_digest(request.query_params.get("token", ""), token):
             raise HTTPException(401, "token inválido")
         payload = await request.json()
+        if email is not None:
+            email_trigger(payload, background)
         found = trigger_from_chatwoot(payload, service.labels.trigger)
         if found is None:
             return {"ignored": payload.get("event")}
@@ -109,6 +168,20 @@ def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
         background.add_task(guarded, service.request_call, account_id, conversation_id, reason,
                             "chatwoot", inbox_id)
         return {"accepted": conversation_id}
+
+    def email_trigger(payload: dict[str, Any], background: BackgroundTasks) -> None:
+        """Etiqueta "enviar-email" na conversa: o contato entra na campanha "chatwoot" do perfil da conta."""
+        if payload.get("event") not in ("conversation_updated", "conversation_created"):
+            return
+        if email.labels.trigger not in (payload.get("labels") or []):
+            return
+        account_id = int((payload.get("account") or {}).get("id") or 0)
+        profile = next((p for p in email.profiles.items if p.account_id == account_id and p.enabled), None)
+        sender = ((payload.get("meta") or {}).get("sender")) or {}
+        if profile is None or not sender.get("email"):
+            return
+        background.add_task(guarded, email.enqueue_one, profile.name, "chatwoot", sender["email"],
+                            str(sender.get("name") or ""), account_id, int(payload["id"]))
 
     @app.post("/webhooks/elevenlabs")
     async def elevenlabs_webhook(request: Request) -> dict:
@@ -130,5 +203,58 @@ def create_app(service: VoiceService, run_scheduler: bool = True) -> FastAPI:
     def list_calls(request: Request, limit: int = 50) -> list[dict]:
         require_api_token(request)
         return [dict(r) for r in service.store.recent(min(limit, 500))]
+
+    if email is None:
+        return app
+
+    def require_email_token(request: Request) -> None:
+        token = email.settings.webhook_token
+        if not token or not hmac.compare_digest(request.query_params.get("token", ""), token):
+            raise HTTPException(401, "token inválido")
+
+    @app.post("/webhooks/email/brevo")
+    async def brevo_webhook(request: Request) -> dict:
+        require_email_token(request)
+        events = brevo_events(await request.json())
+        return {"processed": [guarded(email.handle_event, *e) for e in events]}
+
+    @app.post("/webhooks/email/mta")
+    async def mta_webhook(request: Request) -> dict:
+        require_email_token(request)
+        events = mta_events(await request.json())
+        return {"processed": [guarded(email.handle_event, *e) for e in events]}
+
+    @app.get("/email/unsubscribe", response_class=HTMLResponse)
+    def unsubscribe_page(t: str = "") -> str:
+        # GET só mostra a confirmação: antivírus e pré-visualizações abrem links sozinhos.
+        from html import escape
+        return UNSUB_PAGE.format(body=(
+            "<h2>Não quer mais receber nossos e-mails?</h2>"
+            f"<form method=\"post\" action=\"/email/unsubscribe?t={escape(t)}\">"
+            "<button style=\"font-size:16px;padding:10px 18px\">Descadastrar</button></form>"))
+
+    @app.post("/email/unsubscribe", response_class=HTMLResponse)
+    def unsubscribe(t: str = "") -> str:
+        found = guarded(email.unsubscribe_token, t)
+        if not found:
+            raise HTTPException(400, "link de descadastro inválido")
+        return UNSUB_PAGE.format(body="<h2>Pronto.</h2><p>Você não vai receber mais e-mails nossos.</p>")
+
+    @app.post("/emails")
+    def create_email(body: EmailIn, request: Request) -> dict:
+        require_api_token(request)
+        if body.conversation_id and body.account_id and not body.email:
+            from .chatwoot import contact_of
+            sender = contact_of(email.cw(body.account_id).conversation(body.conversation_id))
+            body.email, body.name = sender.get("email"), body.name or str(sender.get("name") or "")
+        if not body.email:
+            raise HTTPException(400, "informe email ou uma conversa cujo contato tenha e-mail")
+        return guarded(email.enqueue_one, body.profile, body.campaign, body.email, body.name, body.account_id,
+                       body.conversation_id, body.context, body.brief)
+
+    @app.get("/emails")
+    def list_emails(request: Request, limit: int = 50) -> list[dict]:
+        require_api_token(request)
+        return [{k: r[k] for k in r.keys() if k != "body"} for r in email.store.recent(min(limit, 500))]
 
     return app

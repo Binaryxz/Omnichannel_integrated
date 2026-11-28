@@ -2,6 +2,28 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (7): canal de e-mail em massa (código pronto, em dry-run)
+
+- Pedido do Gabriel: disparos de e-mail em massa com alta credibilidade. Respostas dele: subdomínio
+  dedicado; públicos = prospecção fria BR, Europa com consentimento e newsletter opt-in; texto
+  personalizado pela IA; provedor "o melhor, descentralizado, sem permissão de terceiros, com
+  credibilidade" (decisão e motivos em `docs/EMAIL.md`).
+- Decisão: prospecção fria por **MTA próprio** (KumoMTA) em `contato.binaryxz.com`; consentimento e
+  newsletter pelo **Brevo** em `news.binaryxz.com`; vários remetentes e transportes com rodízio e
+  failover. Não existe e-mail descentralizado que chegue à caixa de entrada do Gmail.
+- DNS medido hoje: `binaryxz.com` com MX Zoho, SPF `include:_spf.mailersend.net include:zoho.com ~all`,
+  DKIM `mail` (Brevo) e `mlsend2` (MailerSend), DMARC `p=none` com relatórios no Brevo, domínio
+  verificado no Brevo. `contato.binaryxz.com` e `news.binaryxz.com` ainda não existem.
+- Código novo em `src/omnichannel/email/`, comandos `omnichannel email ...`, rotas de webhook, descadastro
+  e `POST /emails` no servidor, etiqueta `enviar-email` no Chatwoot. 40 testes passando.
+- Teste ponta a ponta em dry-run (lista com endereços @binaryxz.com): gmail e `financeiro@` bloqueados
+  pelas regras; sem `ANTHROPIC_API_KEY` na sessão, o texto saiu do modelo de reserva.
+- Achado: o DNS deste container só responde registro A; o plugin confirma respostas negativas por DNS
+  sobre HTTPS (`dns.google`) para não bloquear endereço bom.
+- Pendências (ordem sugerida): servidor do MTA + DNS do subdomínio (lista em `docs/EMAIL.md`),
+  `physical_address` nos perfis, `ANTHROPIC_API_KEY` e segredos de e-mail no `.env` do servidor,
+  revisão das ofertas em `prompts/email_*.md`, primeiro envio real só para endereços do Gabriel.
+
 ## 2026-11-28 (6): caminho SIP (Meta ↔ ElevenLabs) e causa real
 
 - Com OK do Gabriel, a NewSales3 (1177079652165138) passou a ligar por **SIP**:
@@ -143,4 +165,4 @@ self-hosted, com o número da caixa. Não é Twilio/SIP.
   comum (Twilio/SIP); corrigido na sessão (2) para WhatsApp.
 
 **Próximos canais:** LinkedIn e e-mail, no mesmo formato (`src/omnichannel/linkedin/`,
-`src/omnichannel/email/`).
+`src/omnichannel/email/`). E-mail feito em 28/11 (7).
