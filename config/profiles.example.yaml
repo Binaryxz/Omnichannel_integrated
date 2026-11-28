@@ -19,17 +19,18 @@ profiles:
     enabled: true
     chatwoot:
       account_id: 2
-      inbox_ids: [107, 66]          # NewSales3 e NovoSales (a caixa new, 59, é do Gabriel)
+      inbox_ids: [107, 66, 106]     # todas as caixas WhatsApp oficiais da conta 2
     elevenlabs:
       agent_id: ""                  # agente de voz criado com prompts/binary_br.md
       telephony: whatsapp
     whatsapp:
       meta_token_env: META_TOKEN_BM1
-      permission_template: permissao_ligacao_v1   # aprovado na WABA da NewSales3
+      permission_template: permissao_ligacao_v1   # mesmo nome em todas as WABAs do perfil
       template_language: pt_BR
       numbers:                      # caixa do Chatwoot: phone_number_id da Meta
         107: "1177079652165138"     # NewSales3 +55 11 97968-5601 · WABA 1358750909221624 · chamadas ENABLED
-        66: "664124540113729"       # NovoSales +55 11 94043-8453 · WABA 2697525993775574 · chamadas NOT_SET, sem modelo
+        66: "664124540113729"       # NovoSales +55 11 94043-8453 · WABA 2697525993775574
+        106: "603512272854669"      # NewSales-desativada: número de TESTE da Meta (+1 555-651-6234); EUA não liga para fora
     language: pt
     timezone: America/Sao_Paulo
     business_hours: "10:00-18:00"
@@ -56,10 +57,10 @@ profiles:
       telephony: whatsapp
     whatsapp:
       meta_token_env: META_TOKEN_BM2
-      permission_template: ""       # criar: bxz_eu_call_permission_en (componente CALL_PERMISSION_REQUEST)
+      permission_template: bxz_eu_call_permission_en
       template_language: en
       numbers:
-        101: "795044843696437"      # Sales +353 89 977 5363 · WABA 1138303241060350 · chamadas NOT_SET
+        101: "795044843696437"      # Sales +353 89 977 5363 · WABA 1138303241060350
     language: en
     timezone: Europe/Dublin
     business_hours: "09:30-17:30"

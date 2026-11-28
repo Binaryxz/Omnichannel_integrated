@@ -69,10 +69,10 @@ def cmd_check(service: VoiceService) -> int:
     return 1 if problems else 0
 
 
-def cmd_whatsapp(service: VoiceService, enable: bool) -> int:
+def cmd_whatsapp(service: VoiceService, enable: bool, create_template: bool = False) -> int:
     """Para cada perfil de WhatsApp: número da caixa, chamadas na Meta e modelo de permissão."""
     import os
-    from .meta import Meta
+    from .meta import Meta, create_permission_template
     problems = 0
     for p in service.profiles.items:
         if p.telephony != "whatsapp" or not p.whatsapp_numbers:
@@ -96,8 +96,13 @@ def cmd_whatsapp(service: VoiceService, enable: bool) -> int:
                     st = meta.calling_settings(phone_id)
                 line += f"chamadas {st.get('status')} ({st.get('call_permission_mode', '')})"
                 tpls = meta.permission_templates(waba) if waba else []
-                ok = [t for t in tpls if t["name"] == p.permission_template and t["status"] == "APPROVED"]
-                line += f" · modelo {'aprovado' if ok else 'NÃO encontrado'}"
+                mine = [t for t in tpls if t["name"] == p.permission_template]
+                if create_template and waba and p.permission_template and not mine:
+                    create_permission_template(meta, waba, p.permission_template, p.template_language)
+                    mine = [t for t in meta.permission_templates(waba) if t["name"] == p.permission_template]
+                ok = [t for t in mine if t["status"] == "APPROVED"]
+                state = "aprovado" if ok else (f"{mine[0]['status']} na Meta" if mine else "NÃO encontrado")
+                line += f" · modelo {state}"
                 if not ok:
                     problems += 1
                     if tpls:
@@ -133,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check", help="confere configuração, ElevenLabs e Chatwoot")
     p = sub.add_parser("whatsapp", help="chamadas na Meta e modelo de permissão de cada número")
     p.add_argument("--ativar", action="store_true", help="liga as chamadas nos números que estão desligados")
+    p.add_argument("--criar-modelo", action="store_true", help="cria o modelo de permissão onde faltar")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -161,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "check":
         return cmd_check(service)
     if args.cmd == "whatsapp":
-        return cmd_whatsapp(service, args.ativar)
+        return cmd_whatsapp(service, args.ativar, args.criar_modelo)
     return 2
 
 

@@ -53,3 +53,23 @@ class Meta:
             url = url if after and (data.get("paging") or {}).get("next") else None
             params = {**params, "after": after}
         return out
+
+
+PERMISSION_TEXTS = {
+    "pt_BR": "Olá, {{1}}! Aqui é da Binary XZ. Para agilizar seu atendimento, podemos te ligar pelo "
+             "WhatsApp? Toque no botão abaixo para permitir.",
+    "en": "Hi {{1}}, this is Binary XZ. To speed things up, may we call you on WhatsApp? "
+          "Tap the button below to allow it.",
+}
+
+
+def create_permission_template(meta: Meta, waba_id: str, name: str, language: str) -> dict:
+    """Cria o modelo de pedido de permissão de chamada (vai para aprovação da Meta)."""
+    return meta._req("POST", f"/{waba_id}/message_templates", json={
+        "name": name, "language": language, "category": "MARKETING",
+        "components": [
+            {"type": "BODY", "text": PERMISSION_TEXTS.get(language, PERMISSION_TEXTS["en"]),
+             "example": {"body_text": [["Maria"]]}},
+            {"type": "CALL_PERMISSION_REQUEST"},
+        ],
+    })

@@ -2,6 +2,18 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-28 (3): todas as caixas de API oficial no perfil
+
+- Pedido do Gabriel: "conecta em todas caixas de API oficial". Perfil `binary_br` agora tem
+  107 (NewSales3), 66 (NovoSales) e 106 (NewSales-desativada); `europa` tem 101.
+- A caixa 106 é o **número de teste da Meta** (+1 555-651-6234, "Test Number"): serve para testes,
+  mas a Meta não permite ligação de empresa a partir de número dos EUA.
+- Novo: `omnichannel whatsapp --ativar --criar-modelo` liga as chamadas (ícone de chamada oculto,
+  só ligações que nós iniciamos) e cria o modelo de permissão onde falta
+  (`permissao_ligacao_v1` pt_BR nas WABAs da conta 2; `bxz_eu_call_permission_en` na Europa).
+- **Ainda não executado**: o ambiente bloqueou a alteração na Meta até o Gabriel confirmar.
+  Estado atual: 107 pronta; 66, 106 e 101 com chamadas NOT_SET e sem modelo.
+
 ## 2026-11-28 (2): foco corrigido para ligação pelo WhatsApp no Chatwoot self-hosted
 
 **O que o Gabriel quer:** conectar na API e ligar **pelo WhatsApp** a partir do Chatwoot
