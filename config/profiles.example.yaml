@@ -1,0 +1,83 @@
+# Copie para config/profiles.yaml e ajuste. Um perfil = um agente (repositório) que pode ligar.
+# Ids do Chatwoot: a conta aparece na URL do painel (/app/accounts/ID); a caixa, em
+# Configurações > Caixas de entrada. agent_id e phone_number_id vêm do painel da ElevenLabs
+# (ou das variáveis ELEVENLABS_AGENT_ID_<PERFIL> e ELEVENLABS_PHONE_NUMBER_ID_<PERFIL>).
+
+labels:
+  trigger: ligar                    # quem colocar esta etiqueta na conversa pede a ligação
+  in_progress: ligacao-em-andamento
+  done: ligacao-feita
+  no_answer: ligacao-sem-resposta
+  failed: ligacao-falhou
+  blocked: ligacao-bloqueada
+  do_not_call: nao-ligar            # nunca liga para conversas com esta etiqueta
+
+profiles:
+  # agent_monitor: prospecção Binary XZ no Brasil (roteiro da Aline). Conta 2, caixas oficiais.
+  binary_br:
+    enabled: true
+    chatwoot:
+      account_id: 2
+      inbox_ids: [66, 107, 58]      # a caixa new (59) é do Gabriel: fica de fora
+    elevenlabs:
+      agent_id: ""
+      phone_number_id: ""
+      telephony: twilio             # twilio ou sip
+    language: pt
+    timezone: America/Sao_Paulo
+    business_hours: "10:00-18:00"
+    business_days: "1-5"
+    allowed_prefixes: ["+55"]
+    max_attempts: 3
+    retry_after_minutes: 120
+    max_concurrent_calls: 2
+    history_messages: 15
+    variables:
+      empresa_nossa: Binary XZ
+      atendente: Aline
+
+  # agentic_prospeccao_europa: fintechs IE/UK/DE. Só liga com consentimento explícito para ligação
+  # (o opt-in de WhatsApp não vale para voz). B2B no Reino Unido: conferir TPS/CTPS antes.
+  europa:
+    enabled: false
+    chatwoot:
+      account_id: 8
+      inbox_ids: [101]
+    elevenlabs:
+      agent_id: ""
+      phone_number_id: ""
+      telephony: twilio
+    language: en
+    timezone: Europe/Dublin
+    business_hours: "09:30-17:30"
+    business_days: "1-5"
+    allowed_prefixes: ["+353", "+44", "+49"]
+    max_attempts: 2
+    retry_after_minutes: 1440
+    max_concurrent_calls: 1
+    consent:
+      label: call-ok
+      contact_attribute: call_consent
+    variables:
+      empresa_nossa: Binary XZ
+      atendente: Aline
+
+  # agent_monitor_core: hoje a regra do repositório é "sem reunião, atendimento só por WhatsApp e
+  # e-mail" e os leads ficam no Wati. Desligado até essa regra mudar.
+  core:
+    enabled: false
+    chatwoot:
+      account_id: 1
+      inbox_ids: []
+    elevenlabs:
+      agent_id: ""
+      phone_number_id: ""
+      telephony: twilio
+    language: pt
+    timezone: America/Sao_Paulo
+    business_hours: "09:00-18:00"
+    business_days: "1-5"
+    allowed_prefixes: ["+55"]
+    max_attempts: 2
+    retry_after_minutes: 240
+    max_concurrent_calls: 1

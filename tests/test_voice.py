@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+from omnichannel import policy
+from omnichannel.config import Consent, load_profiles
+from omnichannel.server import create_app, trigger_from_chatwoot
+from omnichannel.voice.elevenlabs import parse_conversation, parse_webhook, verify_signature
+
+from conftest import make_profile
+
+
+def finished(conv_id: str, call_id: int, *, answered=True, summary="Quer reunião à tarde", data=None):
+    transcript = [{"role": "agent", "message": "Oi Maria?"}]
+    if answered:
+        transcript.append({"role": "user", "message": "Oi, pode falar"})
+    return parse_conversation({
+        "conversation_id": conv_id, "status": "done", "transcript": transcript,
+        "metadata": {"call_duration_secs": 95 if answered else 0},
+        "analysis": {"call_successful": "success" if answered else "unknown", "transcript_summary": summary,
+                     "data_collection_results": {k: {"value": v} for k, v in (data or {}).items()}},
+        "conversation_initiation_client_data": {"dynamic_variables": {"chatwoot_call_id": str(call_id)}},
+    })
+
+
+def test_call_starts_with_context_and_labels(env):
+    service, cw, provider, _ = env()
+    cw.add(10, labels=["ligar", "lead"])
+    out = service.request_call(2, 10, "pediu ligação", "chatwoot")
+    assert out["status"] == "calling"
+    req = provider.calls[0]
+    assert req.to_number == "+5511999990000" and req.agent_id == "agent_x" and req.telephony == "twilio"
+    assert req.variables["primeiro_nome"] == "Maria"
+    assert req.variables["atendente"] == "Aline"
+    assert "Cliente: Quero um app de banco digital" in req.variables["historico"]
+    assert "nota interna" not in req.variables["historico"]
+    assert cw.label_store[10] == ["lead", "ligacao-em-andamento"]
+    assert "Ligando para +5511999990000" in cw.notes[-1][1]
+
+
+def test_duplicate_request_does_not_call_twice(env):
+    service, cw, provider, _ = env()
+    cw.add(10, labels=["ligar"])
+    service.request_call(2, 10)
+    again = service.request_call(2, 10)
+    assert again["created"] is False and len(provider.calls) == 1
+
+
+def test_outside_business_hours_waits_for_window(env):
+    service, cw, provider, clock = env()
+    clock.now = datetime(2026, 11, 28, 15, 0, tzinfo=timezone.utc)  # sábado
+    cw.add(10, labels=["ligar"])
+    out = service.request_call(2, 10)
+    assert out["status"] == "queued" and not provider.calls
+    assert out["next_attempt_at"] == "2026-11-30T13:00:00+00:00"  # segunda 10h em SP
+    clock.now = datetime(2026, 11, 30, 13, 1, tzinfo=timezone.utc)
+    service.tick()
+    assert len(provider.calls) == 1
+
+
+def test_blocks_do_not_call_missing_phone_and_foreign_number(env):
+    service, cw, provider, _ = env()
+    cw.add(1, labels=["ligar", "nao-ligar"])
+    cw.add(2, phone=None, labels=["ligar"])
+    cw.add(3, phone="+447700900000", labels=["ligar"])
+    for conv in (1, 2, 3):
+        assert service.request_call(2, conv)["status"] == "blocked"
+        assert "ligacao-bloqueada" in cw.label_store[conv] and "ligar" not in cw.label_store[conv]
+    assert not provider.calls
+
+
+def test_consent_required(env):
+    profile = make_profile(consent=Consent(label="call-ok", contact_attribute="call_consent"))
+    service, cw, provider, _ = env(profiles=[profile])
+    cw.add(1, labels=["ligar"])
+    cw.add(2, labels=["ligar", "call-ok"])
+    cw.add(3, labels=["ligar"], contact_attrs={"call_consent": "yes"})
+    assert service.request_call(2, 1)["status"] == "blocked"
+    assert service.request_call(2, 2)["status"] == "calling"
+    assert service.request_call(2, 3)["status"] == "calling"
+
+
+def test_dry_run_never_calls(env):
+    service, cw, provider, _ = env(mode="dry-run")
+    cw.add(10, labels=["ligar"])
+    assert service.request_call(2, 10)["status"] == "dry_run"
+    assert not provider.calls and "simulação" in cw.notes[-1][1]
+
+
+def test_unknown_inbox_and_disabled_profile_are_ignored(env):
+    service, cw, provider, _ = env(profiles=[make_profile(), make_profile(name="europa", account_id=8,
+                                                                           inbox_ids=(), enabled=False)])
+    cw.add(10, inbox_id=999)
+    assert "nenhum perfil" in service.request_call(2, 10)["ignored"]
+    assert "desligado" in service.request_call(8, 10, inbox_id=1)["ignored"]
+
+
+def test_outcome_answered_writes_note_and_labels(env):
+    service, cw, provider, _ = env()
+    cw.add(10, labels=["ligar"])
+    call = service.request_call(2, 10)
+    result = service.handle_outcome(finished("conv_1", call["call_id"], data={"email": "m@x.com"}))
+    assert result["status"] == "done"
+    assert cw.label_store[10] == ["ligacao-feita"]
+    note = cw.notes[-1][1]
+    assert "Ligação feita" in note and "Quer reunião à tarde" in note and "email: m@x.com" in note
+    assert "Cliente: Oi, pode falar" in note
+    assert cw.attrs[10]["ultima_ligacao_status"] == "done"
+    assert "ignored" in service.handle_outcome(finished("conv_1", call["call_id"]))  # webhook repetido
+
+
+def test_no_answer_retries_then_gives_up(env):
+    service, cw, provider, clock = env(profiles=[make_profile(max_attempts=2)])
+    cw.add(10, labels=["ligar"])
+    call = service.request_call(2, 10)
+    out = service.handle_outcome(finished("conv_1", call["call_id"], answered=False))
+    assert out["retry_at"] is not None and "ligacao-sem-resposta" in cw.label_store[10]
+    clock.now += timedelta(hours=3)
+    service.tick()
+    assert len(provider.calls) == 2
+    out = service.handle_outcome(finished("conv_2", call["call_id"], answered=False))
+    assert out["retry_at"] is None
+    assert service.store.get(call["call_id"])["status"] == "no_answer"
+
+
+def test_do_not_call_request_during_call(env):
+    service, cw, provider, _ = env()
+    cw.add(10, labels=["ligar"])
+    call = service.request_call(2, 10)
+    service.handle_outcome(finished("conv_1", call["call_id"], data={"nao_ligar": "true"}))
+    assert "nao-ligar" in cw.label_store[10]
+
+
+def test_start_failure_is_retried(env):
+    service, cw, provider, _ = env()
+    provider.fail = "número inválido"
+    cw.add(10, labels=["ligar"])
+    out = service.request_call(2, 10)
+    assert out["status"] == "queued" and "número inválido" in out["error"]
+
+
+def test_stale_call_is_polled(env):
+    service, cw, provider, clock = env()
+    cw.add(10, labels=["ligar"])
+    call = service.request_call(2, 10)
+    provider.outcomes["conv_1"] = finished("conv_1", call["call_id"])
+    clock.now += timedelta(minutes=30)
+    service.tick()
+    assert service.store.get(call["call_id"])["status"] == "done"
+
+
+def test_concurrency_limit(env):
+    service, cw, provider, clock = env(profiles=[make_profile(max_concurrent_calls=1)])
+    clock.now = datetime(2026, 11, 28, 15, 0, tzinfo=timezone.utc)  # sábado: tudo fica na fila
+    for i in (1, 2):
+        cw.add(i, labels=["campanha"])
+    service.enqueue_label(2, "campanha", "campanha teste")
+    clock.now = datetime(2026, 11, 30, 14, 0, tzinfo=timezone.utc)
+    service.tick()
+    assert len(provider.calls) == 1
+
+
+def test_next_window_and_phone():
+    p = make_profile()
+    assert policy.next_window(p, datetime(2026, 11, 24, 17, 0, tzinfo=timezone.utc)).hour == 17
+    assert policy.next_window(p, datetime(2026, 11, 24, 22, 0, tzinfo=timezone.utc)) == \
+        datetime(2026, 11, 25, 13, 0, tzinfo=timezone.utc)
+    assert policy.normalize_phone("+55 (11) 99999-0000") == "+5511999990000"
+    assert policy.normalize_phone("11999990000") is None
+
+
+def test_signature():
+    body = b'{"type":"post_call_transcription"}'
+    ts = str(int(time.time()))
+    sig = hmac.new(b"s", f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    assert verify_signature(body, f"t={ts},v0={sig}", "s")
+    assert not verify_signature(body, f"t={ts},v0={sig}", "other")
+    assert not verify_signature(body, f"t={int(ts) - 7200},v0={sig}", "s")
+    assert not verify_signature(body, None, "s")
+
+
+def test_parse_initiation_failure():
+    out = parse_webhook({"type": "call_initiation_failure",
+                         "data": {"conversation_id": "c1", "failure_reason": "busy"}})
+    assert out.status == "no_answer" and out.finished
+    assert parse_webhook({"type": "post_call_audio", "data": {}}) is None
+
+
+def test_chatwoot_triggers():
+    assert trigger_from_chatwoot({"event": "conversation_updated", "id": 5, "inbox_id": 66,
+                                  "account": {"id": 2}, "labels": ["ligar"]}, "ligar")[:3] == (2, 5, 66)
+    assert trigger_from_chatwoot({"event": "conversation_updated", "id": 5, "account": {"id": 2},
+                                  "labels": []}, "ligar") is None
+    found = trigger_from_chatwoot({"event": "message_created", "private": True, "content": "/ligar quer proposta",
+                                   "account": {"id": 2}, "conversation": {"id": 7, "inbox_id": 66}}, "ligar")
+    assert found == (2, 7, 66, "quer proposta")
+    assert trigger_from_chatwoot({"event": "message_created", "private": False, "content": "/ligar",
+                                  "account": {"id": 2}, "conversation": {"id": 7}}, "ligar") is None
+
+
+def test_server_endpoints(env):
+    service, cw, provider, _ = env()
+    cw.add(10, labels=["ligar"])
+    client = TestClient(create_app(service, run_scheduler=False))
+    assert client.get("/health").json()["profiles"] == {"binary_br": "pronto"}
+    assert client.post("/webhooks/chatwoot?token=errado", json={}).status_code == 401
+    r = client.post("/webhooks/chatwoot?token=cwsecret",
+                    json={"event": "conversation_updated", "id": 10, "inbox_id": 66, "account": {"id": 2},
+                          "labels": ["ligar"]})
+    assert r.json() == {"accepted": 10} and len(provider.calls) == 1
+    assert client.post("/calls", json={"account_id": 2, "conversation_id": 10}).status_code == 401
+    assert client.get("/calls", headers={"Authorization": "Bearer apitoken"}).json()[0]["status"] == "calling"
+
+    body = json.dumps({"type": "post_call_transcription", "data": {
+        "conversation_id": "conv_1", "status": "done",
+        "transcript": [{"role": "user", "message": "alô"}], "metadata": {}, "analysis": {}}}).encode()
+    ts = str(int(time.time()))
+    sig = hmac.new(b"elsecret", f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    assert client.post("/webhooks/elevenlabs", content=body).status_code == 401
+    r = client.post("/webhooks/elevenlabs", content=body, headers={"ElevenLabs-Signature": f"t={ts},v0={sig}"})
+    assert r.json()["status"] == "done"
+
+
+def test_example_profiles_load():
+    profiles = load_profiles("config/profiles.example.yaml")
+    assert profiles.resolve(2, 66).name == "binary_br"
+    assert profiles.resolve(2, 59) is None  # caixa new fica de fora
+    assert profiles.get("europa").consent.required
+    assert not profiles.get("core").enabled

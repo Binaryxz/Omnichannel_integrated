@@ -1,0 +1,123 @@
+"""omnichannel serve | ligar | disparar | fila | rodar-fila | check"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+
+from .config import Settings, load_profiles
+from .service import VoiceService
+from .store import Store
+from .voice.elevenlabs import ElevenLabs
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    import os
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def build_service() -> VoiceService:
+    settings = Settings.from_env()
+    profiles = load_profiles(settings.profiles_file)
+    provider = ElevenLabs(settings.elevenlabs_api_url, settings.elevenlabs_api_key)
+    return VoiceService(settings, profiles, Store(settings.database_path), provider)
+
+
+def cmd_check(service: VoiceService) -> int:
+    s = service.settings
+    print(f"CALL_MODE={s.mode} · Chatwoot {s.chatwoot_url} · perfis em {s.profiles_file}")
+    problems = 0
+    for name, ok in (("CHATWOOT_API_TOKEN", s.chatwoot_api_token), ("CHATWOOT_WEBHOOK_TOKEN", s.chatwoot_webhook_token),
+                     ("ELEVENLABS_WEBHOOK_SECRET", s.elevenlabs_webhook_secret), ("OMNICHANNEL_API_TOKEN", s.api_token)):
+        if not ok:
+            problems += 1
+            print(f"  falta {name}")
+    try:
+        agents = {a.get("agent_id"): a.get("name") for a in service.provider.agents()}
+        numbers = {n.get("phone_number_id"): n.get("phone_number") for n in service.provider.phone_numbers()}
+        print(f"ElevenLabs: {len(agents)} agente(s), {len(numbers)} número(s)")
+    except Exception as exc:
+        problems += 1
+        agents, numbers = {}, {}
+        print(f"ElevenLabs: erro ({exc})")
+    for p in service.profiles.items:
+        state = "desligado" if not p.enabled else "pronto" if p.ready else "ligado, sem agente/número"
+        print(f"- {p.name}: {state} · conta {p.account_id} · caixas {list(p.inbox_ids) or 'todas'} · {p.telephony}")
+        if p.enabled:
+            if p.agent_id and p.agent_id not in agents:
+                problems += 1
+                print(f"    agent_id {p.agent_id} não existe na ElevenLabs")
+            if p.phone_number_id and p.phone_number_id not in numbers:
+                problems += 1
+                print(f"    phone_number_id {p.phone_number_id} não existe na ElevenLabs")
+            try:
+                service.cw(p.account_id)._req("GET", "/inboxes")
+                print("    Chatwoot: acesso ok")
+            except Exception as exc:
+                problems += 1
+                print(f"    Chatwoot: erro ({exc})")
+    return 1 if problems else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    _load_dotenv()
+    parser = argparse.ArgumentParser(prog="omnichannel", description="Plugin omnichannel · ligações")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("serve", help="sobe o servidor (webhooks + fila)")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8090)
+    p = sub.add_parser("ligar", help="pede ligação para uma conversa")
+    p.add_argument("--conta", type=int, required=True)
+    p.add_argument("--conversa", type=int, required=True)
+    p.add_argument("--motivo", default="")
+    p = sub.add_parser("disparar", help="enfileira ligações para todas as conversas com uma etiqueta")
+    p.add_argument("--conta", type=int, required=True)
+    p.add_argument("--etiqueta", required=True)
+    p.add_argument("--motivo", default="")
+    p.add_argument("--limite", type=int)
+    p = sub.add_parser("fila", help="mostra as últimas ligações")
+    p.add_argument("--limite", type=int, default=30)
+    sub.add_parser("rodar-fila", help="processa a fila uma vez (para cron, se não usar o serve)")
+    sub.add_parser("check", help="confere configuração, ElevenLabs e Chatwoot")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    service = build_service()
+    if args.cmd == "serve":
+        import uvicorn
+        from .server import create_app
+        uvicorn.run(create_app(service), host=args.host, port=args.port)
+        return 0
+    if args.cmd == "ligar":
+        print(json.dumps(service.request_call(args.conta, args.conversa, args.motivo, "cli"), ensure_ascii=False))
+        return 0
+    if args.cmd == "disparar":
+        result = service.enqueue_label(args.conta, args.etiqueta, args.motivo, args.limite)
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+        return 0
+    if args.cmd == "fila":
+        for r in service.store.recent(args.limite):
+            print(f"#{r['id']} {r['status']:<9} {r['profile']:<12} conta {r['account_id']} conversa "
+                  f"{r['conversation_id']} tent. {r['attempts']} próx. {r['next_attempt_at'] or '-'} "
+                  f"{r['last_error'] or ''}")
+        return 0
+    if args.cmd == "rodar-fila":
+        service.tick()
+        return 0
+    if args.cmd == "check":
+        return cmd_check(service)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
