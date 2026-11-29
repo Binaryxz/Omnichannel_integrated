@@ -626,3 +626,38 @@ def test_report_counts_replies_and_rates(eenv, tmp_path):
     assert camp["grupo"] == "teste-zoho" and camp["enviados"] == 2 and camp["respostas"] == 1
     assert camp["taxa_resposta"] == 50.0 and camp["bounces"] == 1
     assert {r["grupo"] for r in svc.store.report("sender")} == {a.sender.address, b.sender.address}
+
+
+# ---- administração remota -----------------------------------------------------------------------------
+class _VoiceStub:
+    settings = type("S", (), {"chatwoot_webhook_token": "", "elevenlabs_webhook_secret": "", "api_token": "adm",
+                              "mode": "dry-run", "scheduler_interval_seconds": 60})()
+    profiles = type("P", (), {"items": ()})()
+    labels = type("L", (), {"trigger": "ligar"})()
+
+
+def test_admin_api_requires_token_and_manages_campaigns(eenv):
+    svc, _cw, transports, _ = eenv(mode="dry-run")
+    client = TestClient(create_app(_VoiceStub(), run_scheduler=False, email=svc))
+    assert client.get("/admin/email/status").status_code == 401
+    assert client.get("/admin/email/status", headers={"Authorization": "Bearer errado"}).status_code == 401
+    h = {"Authorization": "Bearer adm"}
+    st = client.get("/admin/email/status", headers=h).json()
+    assert st["mode"] == "dry-run" and st["profiles"][0]["name"] == "binary_br"
+    assert "password" not in str(st).lower() and "senha" not in str(st).lower()
+    r = client.post("/admin/email/campaigns", headers=h, json={
+        "profile": "binary_br", "name": "teste", "csv_text": "email,nome,empresa\nmaria@acme.com.br,Maria,Acme\n"})
+    assert r.json()["added"] == 1
+    assert client.post("/admin/email/campaigns", headers=h, json={"profile": "binary_br", "name": "x"}).status_code == 400
+    assert client.post("/admin/email/run", headers=h).status_code == 200
+    prev = client.get("/admin/email/preview", headers=h).json()
+    assert prev[0]["email"] == "maria@acme.com.br" and prev[0]["subject"] and not transports["mta"].sent
+    assert client.get("/admin/email/report", headers=h).json()[0]["simulados"] == 1
+    client.post("/admin/email/pause", headers=h, json={"profile": "binary_br", "reason": "teste"})
+    assert "teste" in svc.paused("binary_br")
+    client.post("/admin/email/resume", headers=h, json={"profile": "binary_br"})
+    assert svc.paused("binary_br") is None
+    client.post("/admin/email/unsubscribe", headers=h, json={"email": "Joao@Acme.com.br"})
+    assert svc.store.suppressed("joao@acme.com.br")
+    q = client.get("/admin/email/queue", headers=h).json()
+    assert q["summary"] == {"dry_run": 1} and "body" not in q["items"][0]

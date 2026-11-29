@@ -43,6 +43,24 @@ class CallIn(BaseModel):
     reason: str = ""
 
 
+class CampaignIn(BaseModel):
+    profile: str
+    name: str
+    label: str | None = None        # conversas do Chatwoot com esta etiqueta
+    csv_text: str | None = None     # ou a lista em CSV (email,nome,empresa,...)
+    brief: str = ""
+    limit: int | None = None
+
+
+class ProfileIn(BaseModel):
+    profile: str
+    reason: str = "pausa manual"
+
+
+class AddressIn(BaseModel):
+    email: str
+
+
 class EmailIn(BaseModel):
     profile: str
     campaign: str = "api"
@@ -290,5 +308,80 @@ def create_app(service: VoiceService, run_scheduler: bool = True, email: EmailSe
     def list_emails(request: Request, limit: int = 50) -> list[dict]:
         require_api_token(request)
         return [{k: r[k] for k in r.keys() if k != "body"} for r in email.store.recent(min(limit, 500))]
+
+    # ---- administração remota do e-mail (Authorization: Bearer OMNICHANNEL_API_TOKEN) -------------------
+    # Não existe rota para mudar EMAIL_MODE nem ver senhas: isso fica só no .env do servidor.
+    @app.get("/admin/email/status")
+    def admin_status(request: Request) -> dict:
+        require_api_token(request)
+        return guarded(email.status)
+
+    @app.get("/admin/email/report")
+    def admin_report(request: Request, por: str = "campaign", campanha: int | None = None) -> list[dict]:
+        require_api_token(request)
+        if por not in ("campaign", "sender", "day"):
+            raise HTTPException(400, "por deve ser campaign, sender ou day")
+        return email.store.report(por, campanha)
+
+    @app.get("/admin/email/queue")
+    def admin_queue(request: Request, campanha: int | None = None, limit: int = 50) -> dict:
+        require_api_token(request)
+        rows = email.store.recent(min(limit, 500), campanha)
+        return {"summary": email.store.summary(campanha),
+                "items": [{k: r[k] for k in r.keys() if k not in ("body", "context")} for r in rows]}
+
+    @app.get("/admin/email/preview")
+    def admin_preview(request: Request, campanha: int | None = None, limit: int = 5) -> list[dict]:
+        require_api_token(request)
+        rows = [r for r in email.store.recent(500, campanha) if r["subject"]][: min(limit, 50)]
+        return [{k: r[k] for k in ("id", "status", "email", "sender", "subject", "body", "content_source",
+                                   "last_error")} for r in rows]
+
+    @app.post("/admin/email/campaigns")
+    def admin_campaign(body: CampaignIn, request: Request) -> dict:
+        require_api_token(request)
+        if bool(body.label) == bool(body.csv_text):
+            raise HTTPException(400, "envie label (etiqueta do Chatwoot) ou csv_text, um dos dois")
+        if body.label:
+            return guarded(email.campaign_from_label, body.profile, body.name, body.label, body.brief, body.limit)
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=True, encoding="utf-8") as fh:
+            fh.write(body.csv_text)
+            fh.flush()
+            return guarded(email.campaign_from_csv, body.profile, body.name, fh.name, body.brief, body.limit)
+
+    @app.post("/admin/email/pause")
+    def admin_pause(body: ProfileIn, request: Request) -> dict:
+        require_api_token(request)
+        guarded(email.pause, body.profile, body.reason)
+        return {"paused": body.profile}
+
+    @app.post("/admin/email/resume")
+    def admin_resume(body: ProfileIn, request: Request) -> dict:
+        require_api_token(request)
+        guarded(email.resume, body.profile)
+        return {"resumed": body.profile}
+
+    @app.post("/admin/email/run")
+    def admin_run(request: Request) -> dict:
+        require_api_token(request)
+        return {"processed": guarded(email.tick)}
+
+    @app.post("/admin/email/poll")
+    def admin_poll(request: Request) -> dict:
+        require_api_token(request)
+        return guarded(email.poll_inboxes, True)
+
+    @app.post("/admin/email/unsubscribe")
+    def admin_unsubscribe(body: AddressIn, request: Request) -> dict:
+        require_api_token(request)
+        guarded(email.unsubscribe, body.email, "", "admin")
+        return {"suppressed": body.email.lower()}
+
+    @app.get("/admin/email/dns")
+    def admin_dns(request: Request, domain: str) -> list[dict]:
+        require_api_token(request)
+        from .email.dns_check import check_domain
+        return [{"ok": ok, "detail": line} for ok, line in check_domain(domain)]
 
     return app

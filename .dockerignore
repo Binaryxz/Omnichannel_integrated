@@ -1,0 +1,10 @@
+.env
+.env.*
+config/profiles.yaml
+config/mailboxes.csv
+*.csv
+data/
+.venv/
+.git/
+__pycache__/
+.pytest_cache/

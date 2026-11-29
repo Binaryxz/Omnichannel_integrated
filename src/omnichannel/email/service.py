@@ -145,6 +145,33 @@ class EmailService:
     def paused(self, profile: str) -> str | None:
         return self.store.get_state(f"paused:{profile}")
 
+    def pause(self, profile: str, reason: str = "pausa manual") -> None:
+        self._profile(profile)
+        self.store.set_state(f"paused:{profile}", f"{now_iso(self._clock())} {reason}")
+
+    def status(self) -> dict[str, Any]:
+        """Situação para a administração remota (sem senhas): modo, perfis, remetentes, aquecimento, fila."""
+        s = self.settings
+        out: dict[str, Any] = {
+            "mode": s.mode, "ai": bool(self.writer), "verifier": bool(self.verifier),
+            "unsubscribe_ready": bool(s.public_url and s.unsubscribe_secret), "inboxes_read": len(self.inboxes),
+            "queue": self.store.summary(), "profiles": []}
+        for p in self.profiles.items:
+            senders = []
+            for snd in p.senders:
+                st = self.sender_status(p, snd)
+                st.update(problem=self.usable_transport(p, snd), resting=self.resting(snd.address))
+                senders.append(st)
+            domains = sorted({snd.domain for snd in p.senders})
+            today = day_start(self._clock(), ZoneInfo(p.timezone))
+            out["profiles"].append({
+                "name": p.name, "enabled": p.enabled, "audience": p.audience, "paused": self.paused(p.name),
+                "physical_address": bool(p.physical_address), "senders": senders,
+                "domains": [{"domain": d, "sent_today": self.store.sent_since_domain(d, today),
+                             "cap_today": self.domain_cap(p, d) if (p.domain_daily_max or p.domain_warmup) else None}
+                            for d in domains]})
+        return out
+
     def resume(self, profile: str) -> None:
         self.store.set_state(f"paused:{profile}", None)
 

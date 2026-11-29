@@ -72,6 +72,10 @@ spam com pouco volume, sem gastar com provedor novo.
 
 ## Como usar
 
+Quem envia é o servidor (subir com `docs/DEPLOY.md`). O Claude administra pela API `/admin/email/*`
+(lista de rotas no `docs/DEPLOY.md`), com o token cadastrado no formulário seguro da sessão. No próprio
+servidor, os comandos abaixo fazem o mesmo:
+
 ```bash
 omnichannel email check                      # configuração, remetentes, aquecimento, DNS
 omnichannel email caixas                     # lê agora as caixas (bounces e respostas)

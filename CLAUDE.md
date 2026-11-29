@@ -29,6 +29,14 @@ Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no códi
    próximo passo sugerido. Não comece nada grande sem o OK dele.
 6. No fim da sessão: atualize `docs/ESTADO.md` e faça commit. O container é descartável.
 
+## Administrar o e-mail a partir da sessão na nuvem
+
+Esta sessão não envia e-mail (portas SMTP/IMAP bloqueadas e container descartável): quem envia é o
+servidor (`docs/DEPLOY.md`). Para administrar, use a API `https://<servidor>/admin/email/*`. O token
+(`OMNICHANNEL_API_TOKEN`) é cadastrado pelo Gabriel no formulário seguro (`request_credential`, host do
+servidor, Bearer), nunca no chat; com ele salvo, o proxy injeta o cabeçalho e `curl` funciona sem chave.
+A API não muda `EMAIL_MODE` nem mostra senhas.
+
 ## Infraestrutura (medida em 28/11/2026)
 
 - Chatwoot self-hosted v4.19.1. Conta 2 = Binary XZ Brasil; conta 8 = Binary XZ - Ireland.
@@ -56,7 +64,9 @@ Meta). Não é telefonia comum: Twilio e SIP ficam só como alternativa no códi
 - `src/omnichannel/voice/elevenlabs.py`: ligação pelo WhatsApp (`/v1/convai/whatsapp/outbound-call`)
   ou por Twilio/SIP; webhook pós-ligação com HMAC.
 - `src/omnichannel/meta.py`: chamadas ligadas no número e modelos com `CALL_PERMISSION_REQUEST`.
-- `src/omnichannel/server.py`: webhooks do Chatwoot e da ElevenLabs, `POST /calls`, agendador.
+- `src/omnichannel/server.py`: webhooks do Chatwoot e da ElevenLabs, `POST /calls`, agendador e a
+  administração remota do e-mail (`/admin/email/*`, Bearer `OMNICHANNEL_API_TOKEN`).
+- Implantação: `docker-compose.yml` + `docs/DEPLOY.md` (o servidor envia; segredos só no servidor).
 - `src/omnichannel/client.py`: `request_call(...)` para os agentes.
 - `src/omnichannel/email/`: disparo de e-mail em massa (ver `docs/EMAIL.md`): `service.py` (fila, regras,
   rodízio de remetentes, aquecimento, pausa automática), `compose.py` (texto pela IA + revisão + modelo de

@@ -2,6 +2,23 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-29 (12): servidor envia, Claude administra pela API
+
+- Medido: desta sessão na nuvem, `smtppro.zoho.com:465/587` e `imappro.zoho.com:993` estão bloqueados.
+  Não há computador conectado por Controle Remoto.
+- API do Zoho Mail avaliada pela documentação oficial: cabeçalho `Authorization: Zoho-oauthtoken`
+  (não aceita Bearer; o cofre da sessão não injeta esse formato), token de acesso vence em 1 h,
+  envio sem cabeçalhos próprios (sem `List-Unsubscribe` one-click). Passo a passo do Self Client
+  passado ao Gabriel, mas a recomendação aceita foi: **senha de app no servidor + administração remota**.
+- Código: rotas `/admin/email/*` (status, relatório, fila, prévia, campanhas por etiqueta ou CSV,
+  pausar/retomar, rodar, ler caixas, descadastrar, DNS), sem rota para mudar `EMAIL_MODE` ou ver senhas.
+  Dockerfile não copia mais `config/` (evita senha dentro da imagem) e leva `prompts/`; novo
+  `docker-compose.yml`, `.dockerignore` e `docs/DEPLOY.md`. 56 testes passando. Montagem da imagem não
+  testada aqui (sessão sem serviço do Docker).
+- Próximo: Gabriel escolhe o servidor (o do Chatwoot?), cria `omni.binaryxz.com`, sobe com o
+  `docs/DEPLOY.md`, preenche `.env`/`mailboxes.csv` lá e cadastra o `OMNICHANNEL_API_TOKEN` no
+  formulário seguro da sessão. Depois: `GET /admin/email/status`, simulação com 5 leads, envio de teste.
+
 ## 2026-11-29 (11): fase de teste com Zoho em organização separada
 
 - Depois de comparar Postal, Zapmail, Inframail e Zoho (meta 1.000/dia, lista fria, sem Google, "uma só"),

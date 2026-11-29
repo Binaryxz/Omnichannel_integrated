@@ -1,0 +1,12 @@
+# Sobe o plugin no servidor: docker compose up -d --build
+# Segredos ficam no .env e em config/ DESTE servidor (nunca no Git nem na imagem).
+services:
+  omnichannel:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./config:/app/config:ro      # profiles.yaml e mailboxes.csv (senhas de app das caixas)
+      - ./data:/data                 # fila, supressões e histórico (SQLite)
+    ports:
+      - "127.0.0.1:8090:8090"        # só local: o acesso público passa pelo proxy HTTPS (nginx/Caddy)
