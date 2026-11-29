@@ -2,6 +2,33 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-29 (13): Hostinger lida pela API (só leitura) e plano de publicação
+
+Medido com o token da Hostinger da sessão (ambiente "test"), sem mudar nada:
+- **VPS 657312** `srv657312.hstgr.cloud`, IP **145.223.94.51** (é a do Chatwoot), IPv6
+  2a02:4780:14:676f::1, plano **KVM 4** (4 vCPU, 16 GB RAM, 200 GB disco), **Ubuntu 24.04 LTS**,
+  data center Campinas, ligada. Últimas 24 h: CPU 10-16%, RAM ~9,4 GB usada (~6 GB livres),
+  disco ~88 GB usado. Assinatura ativa, mensal, R$ 196,99, renova em 08/12/2026. Backup semanal.
+  Firewall "Padrão": entrada só 22, 80, 443. Nenhuma chave SSH cadastrada na Hostinger.
+  Histórico: a VPS foi suspensa e reativada em 06/11/2026 (motivo não aparece na API).
+- **Docker Manager da Hostinger: indisponível** ("sistema instalado não suporta"). Ele exige o modelo
+  de sistema com Docker; trocar o sistema reinstala a VPS e apagaria o Chatwoot. Descartado.
+- **Portainer** 2.33.5 em `cpanel.binaryxz.com`; na frente, um proxy que responde "404 page not found"
+  para host desconhecido (assinatura do Traefik). O nome `chatwoot_chatwoot_app` indica **Docker Swarm**
+  (stack "chatwoot"). Em Swarm o `build: .` do compose é ignorado: precisa de imagem pronta.
+- **Domínios**: o portfólio desta conta da Hostinger está **vazio**. `binaryxz.com` é registrado na
+  Hostinger (até 14/09/2027) com DNS `dns-parking.com`, mas **em outra conta** (a API responde "Customer
+  does not own binaryxz.com"). Para criar `omni.binaryxz.com` pela API, o token precisa ser da conta dona
+  do domínio; senão o Gabriel cria o registro A no painel.
+- DNS público de `binaryxz.com` (sem mudança desde 28/11): A 104.17.123.183/124.183, MX Zoho, SPF
+  `include:_spf.mailersend.net include:zoho.com ~all`, DMARC `p=none` (relatórios no Brevo).
+  `omni.binaryxz.com` não existe.
+- Domínio secundário: nenhum existe. Pelo RDAP aparecem livres `binaryxz.com.br`, `binaryxz.net`,
+  `getbinaryxz.com`, `trybinaryxz.com` (confirmar na compra).
+- Plano proposto (aguarda OK): imagem pelo GitHub Actions no GHCR (privada) → stack `omnichannel` no
+  Portainer com rótulos do Traefik para `omni.binaryxz.com`; `.env` como variáveis da stack e
+  `mailboxes.csv`/`profiles.yaml` como Secrets/Configs do Portainer, digitados pelo Gabriel.
+
 ## 2026-11-29 (12): servidor envia, Claude administra pela API
 
 - Medido: desta sessão na nuvem, `smtppro.zoho.com:465/587` e `imappro.zoho.com:993` estão bloqueados.
