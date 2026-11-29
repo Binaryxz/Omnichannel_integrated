@@ -1,0 +1,65 @@
+# Stack "omnichannel" para o Portainer (Docker Swarm + Traefik, como o Chatwoot na VPS 145.223.94.51).
+# Portainer → Stacks → Add stack → Web editor: cole este arquivo. Não mexe em nenhuma outra stack.
+#
+# Antes de colar, confira na stack do Chatwoot (Stacks → chatwoot → Editor) dois nomes e troque abaixo
+# se forem diferentes:
+#   - a rede externa do Traefik (padrão aqui: network_public)
+#   - o certresolver dos rótulos traefik (padrão aqui: letsencryptresolver)
+#
+# Segredos: NUNCA neste arquivo nem no Git. Ficam em "Environment variables" da stack (embaixo do editor)
+# e em Swarm → Secrets (mailboxes.csv) / Configs (profiles.yaml), digitados pelo Gabriel no Portainer.
+version: "3.8"
+
+services:
+  omnichannel:
+    image: ghcr.io/binaryxz/omnichannel_integrated:latest
+    environment:
+      CALL_MODE: dry-run
+      EMAIL_MODE: dry-run               # só o Gabriel muda para "on", depois do teste
+      EMAIL_PUBLIC_URL: https://omni.binaryxz.com
+      EMAIL_UNSUBSCRIBE_SECRET: ${EMAIL_UNSUBSCRIBE_SECRET}
+      EMAIL_WEBHOOK_TOKEN: ${EMAIL_WEBHOOK_TOKEN}
+      OMNICHANNEL_API_TOKEN: ${OMNICHANNEL_API_TOKEN}
+      EMAIL_VERIFY: millionverifier
+      EMAIL_VERIFY_API_KEY: ${EMAIL_VERIFY_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      CHATWOOT_URL: https://chat.binaryxz.com
+      CHATWOOT_API_TOKEN: ${CHATWOOT_API_TOKEN}
+      CHATWOOT_WEBHOOK_TOKEN: ${CHATWOOT_WEBHOOK_TOKEN}
+      DATABASE_PATH: /data/omnichannel.db
+      PROFILES_FILE: /run/configs/omni_profiles.yaml
+      EMAIL_MAILBOXES_FILE: /run/secrets/omni_mailboxes
+    configs:
+      - source: omni_profiles
+        target: /run/configs/omni_profiles.yaml
+    secrets:
+      - omni_mailboxes
+    volumes:
+      - omni_data:/data
+    networks:
+      - network_public
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.omnichannel.rule=Host(`omni.binaryxz.com`)
+        - traefik.http.routers.omnichannel.entrypoints=websecure
+        - traefik.http.routers.omnichannel.tls.certresolver=letsencryptresolver
+        - traefik.http.services.omnichannel.loadbalancer.server.port=8090
+
+volumes:
+  omni_data:
+
+configs:
+  omni_profiles:
+    external: true     # Swarm → Configs → Add config, nome omni_profiles (conteúdo do profiles.yaml)
+
+secrets:
+  omni_mailboxes:
+    external: true     # Swarm → Secrets → Add secret, nome omni_mailboxes (conteúdo do mailboxes.csv)
+
+networks:
+  network_public:
+    external: true

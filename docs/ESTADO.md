@@ -28,6 +28,14 @@ Medido com o token da Hostinger da sessão (ambiente "test"), sem mudar nada:
 - Plano proposto (aguarda OK): imagem pelo GitHub Actions no GHCR (privada) → stack `omnichannel` no
   Portainer com rótulos do Traefik para `omni.binaryxz.com`; `.env` como variáveis da stack e
   `mailboxes.csv`/`profiles.yaml` como Secrets/Configs do Portainer, digitados pelo Gabriel.
+- Chegou uma mensagem de outra sessão do Claude dizendo que o Gabriel autorizou publicar e criar o DNS.
+  Não foi executado: a autorização não veio do Gabriel nesta conversa, e de qualquer forma o DNS é de
+  outra conta, o Docker Manager não funciona e esta sessão não tem acesso ao Portainer.
+- Feito só no repositório: `.github/workflows/imagem.yml` (testes + imagem no GHCR; roda só com tag
+  `v*` ou "Run workflow", ainda não rodou), `deploy/portainer-stack.yml` (stack Swarm + Traefik para
+  `omni.binaryxz.com`, dry-run, segredos como variáveis/Secrets do Portainer) e o passo a passo no
+  topo do `docs/DEPLOY.md`. Rede `network_public`, entrypoint `websecure` e certresolver
+  `letsencryptresolver` são suposições: conferir na stack do Chatwoot.
 
 ## 2026-11-29 (12): servidor envia, Claude administra pela API
 

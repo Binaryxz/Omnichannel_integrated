@@ -1,4 +1,34 @@
-# Subir o plugin no servidor (uma vez)
+# Subir pelo Portainer (VPS da Hostinger, onde está o Chatwoot)
+
+Medido em 29/11: a VPS 145.223.94.51 roda Docker Swarm com Portainer (`cpanel.binaryxz.com`) e Traefik.
+O Docker Manager da Hostinger não funciona nela, e o Swarm não monta imagem a partir do código. Por isso
+a imagem vem pronta do GitHub (`.github/workflows/imagem.yml`) e a stack é `deploy/portainer-stack.yml`.
+
+1. **DNS** (painel da Hostinger da conta dona de `binaryxz.com`): registro `A`, nome `omni`,
+   valor `145.223.94.51`.
+2. **Imagem**: no GitHub, Actions → imagem → Run workflow (ou criar a tag `v0.1.0`).
+   Sai em `ghcr.io/binaryxz/omnichannel_integrated:latest`, privada.
+3. **Acesso do Portainer à imagem**: GitHub → Settings → Developer settings → Personal access tokens
+   (classic) → só `read:packages`. Portainer → Registries → Add registry → Custom: URL `ghcr.io`,
+   usuário do GitHub e esse token.
+4. **Nomes da VPS**: Portainer → Stacks → chatwoot → Editor. Anote a rede externa e o `certresolver`
+   dos rótulos `traefik`; se forem diferentes de `network_public` / `letsencryptresolver` / `websecure`,
+   troque no `deploy/portainer-stack.yml` antes de colar.
+5. **Arquivos protegidos** (Portainer → Swarm → Configs / Secrets → Add):
+   - Config `omni_profiles`: conteúdo do `config/profiles.example.yaml` com `physical_address` preenchido.
+   - Secret `omni_mailboxes`: conteúdo do `config/mailboxes.example.csv` com as senhas de app do Zoho.
+6. **Stack**: Stacks → Add stack → nome `omnichannel` → Web editor → colar o arquivo. Em
+   Environment variables, criar: `OMNICHANNEL_API_TOKEN`, `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_WEBHOOK_TOKEN`
+   (cada um uma senha longa aleatória do gerenciador de senhas, 40+ caracteres), `ANTHROPIC_API_KEY`,
+   `EMAIL_VERIFY_API_KEY`, `CHATWOOT_API_TOKEN`, `CHATWOOT_WEBHOOK_TOKEN`. Deploy the stack.
+7. **Teste**: `https://omni.binaryxz.com/health` responde `{"ok": true, ...}`. Depois, o
+   `OMNICHANNEL_API_TOKEN` vai no formulário seguro da sessão do Claude (passo 5 abaixo).
+
+Atualizar: rodar o passo 2 de novo e, no Portainer, Services → omnichannel_omnichannel → Update
+(com "Re-pull image").
+
+# Subir em servidor comum (docker compose)
+
 
 O servidor envia os e-mails o dia todo; o Claude administra de longe pela API `/admin/email/*`.
 As senhas das caixas ficam só neste servidor.
