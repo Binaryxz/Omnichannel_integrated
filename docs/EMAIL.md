@@ -4,28 +4,30 @@ Canal de e-mail do plugin: campanha → fila → regras → texto escrito pela I
 envio pelo remetente da vez → bounces, reclamações e descadastros voltam e bloqueiam novos envios.
 O resultado aparece na conversa do Chatwoot (nota privada e etiquetas), como nas ligações.
 
-## Decisão atual: prospecção fria pelo Infraforge (28/11)
+## Decisão atual: servidor próprio (Postal), 1 domínio, até 1.000/dia de lista fria (29/11)
 
-Histórico: o Brevo bloqueava a conta toda hora porque o envio era para lista fria, e os termos dele
-(e de Mailgun, SendGrid, SES, Mailjet) proíbem isso. Zoho e Google Workspace funcionariam, mas a
-política de uso deles também veta envio em massa não solicitado. O Gabriel pediu "fazer de forma
-correta, com o melhor custo-benefício", com meta de 500 e-mails por dia.
+Histórico: o Brevo bloqueava a conta toda hora por causa da lista fria; Infraforge e similares foram
+descartados pelo Gabriel. Pedido final: "disparar até 1 mil e-mails por dia com 1 domínio", lista fria.
 
-- **Infraforge**: infraestrutura privada vendida para prospecção fria. Cada caixa é uma conta SMTP/IMAP
-  comum. Custo estimado: ~US$ 4 por caixa por mês (mínimo de 10) + ~US$ 14 por domínio por ano;
-  IP dedicado opcional (~US$ 99 por mês), dispensável no início. Preços tirados de comparações do
-  setor: confirmar no site antes de contratar, junto com os termos de uso e o acesso SMTP/IMAP.
-- **Conta**: 500/dia = **20 caixas × 25/dia**, em **5 domínios secundários** (até 4 caixas por domínio).
-  ~US$ 80 por mês + domínios. Acima de ~900/dia, o Inframail (preço fixo) passa a compensar.
-- **MillionVerifier** antes de cada envio (~US$ 15 por mês nesse volume): mantém o bounce abaixo de 2%.
-- **Brevo** fica só para a newsletter e para a Europa (públicos com consentimento), se forem usados.
-- O domínio raiz `binaryxz.com` (Zoho, e-mail do dia a dia) nunca é usado em disparos.
+- **Por que servidor próprio**: provedores de disparo (Brevo, SES, Mailgun, SendGrid) suspendem conta
+  com lista fria; caixas (Zoho, Google, Mailforge) só chegam a 1.000/dia com dezenas de caixas e vários
+  domínios. Num servidor próprio ninguém suspende a conta: quem decide é o Gmail/Outlook, pela reputação
+  do domínio e do IP.
+- **Postal** (gratuito, código aberto, painel web, DKIM, bounces e webhooks) numa VPS com IP fixo, porta
+  25 de saída liberada e DNS reverso (PTR). Custo: ~US$ 10-20/mês de VPS.
+- **1 domínio secundário** (nunca `binaryxz.com`), com 3 remetentes de pessoas reais. Risco assumido: se
+  o domínio esfriar, todo o envio esfria junto. O código segura com aquecimento do domínio, verificação
+  da lista, pausa automática e separação de "recusa por reputação" de "endereço inexistente".
+- **MillionVerifier** obrigatório (~US$ 30/mês para 1.000/dia).
+- **Respostas**: MX do domínio secundário no Zoho que a Binary XZ já usa (só recebe, não envia por lá);
+  o plugin lê essas caixas por IMAP (linhas "só leitura" no `config/mailboxes.csv`).
+- Custo total estimado: **~US$ 40-50/mês**. Prazo: **1.000/dia em ~5-6 semanas** de aquecimento.
 
-| Perfil | Público | Transporte | Quem recebe |
-|---|---|---|---|
-| `binary_br` | `cold` | caixas do Infraforge (`config/mailboxes.csv`) | empresas no Brasil (B2B), lista verificada |
-| `europa` | `consent` | Brevo | só com consentimento explícito |
-| `newsletter` | `newsletter` | Brevo | só inscritos |
+| Perfil | Público | Transporte |
+|---|---|---|
+| `binary_br` | `cold` (B2B Brasil, lista verificada) | Postal (`EMAIL_SMTP_POSTAL`) |
+| `europa` | `consent` | Brevo |
+| `newsletter` | `newsletter` | Brevo |
 
 ## O que o código garante
 
@@ -49,9 +51,14 @@ correta, com o melhor custo-benefício", com meta de 500 e-mails por dia.
   revisão automática (tamanho, links, caixa alta, palavras de spam, "reunião confirmada"). Se reprovar
   ou a IA falhar, sai o modelo de reserva do perfil (`email.fallback`), escrito por uma pessoa.
   Se a IA perceber no histórico que a pessoa não quer contato, o envio é bloqueado.
-- Caixas de prospecção: cada linha de `config/mailboxes.csv` (fora do Git) vira um remetente. Aquecimento
-  de 5/dia subindo 2 por dia até 25, no máximo 5 por hora, 10 a 15 minutos entre envios da mesma caixa,
-  no máximo 100 por domínio por dia.
+- Aquecimento do **domínio** (servidor próprio): 50/dia no primeiro dia, +25 por dia, até 1.000/dia;
+  e por remetente (20/dia, +10 por dia, até 400), no máximo 45 por hora por remetente.
+- "Recusa por reputação" (ex.: Gmail `550 5.7.1 ... unsolicited mail`) não bloqueia o endereço: o e-mail
+  volta para a fila em 2 dias, e o perfil **pausa** com 5+ recusas em 24 h acima de 2% dos envios.
+- Avisos do Postal pelo webhook `/webhooks/email/mta?token=EMAIL_WEBHOOK_TOKEN` (MessageBounced,
+  MessageDeliveryFailed, MessageDelayed, MessageSent).
+- Caixas avulsas (opcional): cada linha de `config/mailboxes.csv` com `host` vira um remetente; sem `host` e
+  com `imap_host`, é só leitura de respostas.
 - Erro SMTP separado por causa: "destinatário não existe" suprime o endereço; "caixa no limite, restrita
   ou senha errada" faz a caixa descansar (6 h; 24 h se for senha) e outra caixa assume, sem perder o
   destinatário nem pagar a IA de novo.
@@ -90,23 +97,32 @@ omnichannel email descadastrar --endereco x@empresa.com
 
 ## Passo a passo para ligar (pendente)
 
-1. **Infraforge**: conferir preço, termos (prospecção fria permitida) e acesso SMTP/IMAP; contratar
-   5 domínios secundários parecidos com a marca (ex.: `binaryxz.com.br`, `usebinaryxz.com`), com o site
-   redirecionando para `binaryxz.com`, e 20 caixas em nome de pessoas (4 por domínio). O Infraforge
-   configura SPF, DKIM e DMARC; `omnichannel email check` confere.
-2. **`config/mailboxes.csv`** no servidor (modelo em `config/mailboxes.example.csv`): uma linha por caixa
-   com SMTP, IMAP e senha. Nunca no Git, nunca no chat.
-3. **MillionVerifier**: `EMAIL_VERIFY=millionverifier` e `EMAIL_VERIFY_API_KEY` no `.env` do servidor.
-4. **Servidor do plugin**: `EMAIL_PUBLIC_URL` (link de descadastro), `EMAIL_UNSUBSCRIBE_SECRET`,
-   `EMAIL_WEBHOOK_TOKEN`, `ANTHROPIC_API_KEY`.
-5. **Perfil `binary_br`**: `physical_address`, revisar `prompts/email_binary_br.md` e o modelo de reserva;
-   `enabled: true`.
-6. **Aquecimento**: ~10 dias até 25/dia por caixa (o código controla). 500/dia a partir da 3ª ou 4ª semana.
-7. **Teste**: `EMAIL_MODE=dry-run` com 5 leads reais e leitura em `omnichannel email previa`; primeiro
-   envio real só para endereços do Gabriel; depois `EMAIL_MODE=on`.
-8. **Respostas no Chatwoot** (opcional): conectar as caixas como caixas de e-mail do Chatwoot para
-   responder por lá. Sem isso, o plugin já põe a resposta como nota na conversa (quando o lead veio
-   do Chatwoot) e mostra em `omnichannel email fila`.
+1. **Domínio secundário**: comprar um parecido com a marca (ex.: `binaryxz.com.br`), com o site
+   redirecionando para `binaryxz.com`.
+2. **VPS**: IP fixo dedicado, porta 25 de saída liberada (muitos provedores liberam só mediante pedido;
+   DigitalOcean, AWS e Google Cloud bloqueiam), PTR configurável. Tamanho: o que a documentação do Postal
+   pedir para a versão atual (algo como 2 vCPU / 4 GB). Confirmar que o IP não está em lista negra
+   (ex.: mxtoolbox.com/blacklists).
+3. **Postal**: instalar pelo guia oficial (docs.postalserver.io), com o nome `mail.DOMINIO`. No painel:
+   organização → servidor de envio "binary_br" → adicionar o domínio. O Postal mostra os registros DNS.
+4. **DNS do domínio secundário** (o Gabriel cria):
+   - `A mail.DOMINIO → IP da VPS` e o **PTR** do IP → `mail.DOMINIO` (no painel da VPS);
+   - SPF, DKIM e return-path (`psrp`) exatamente como o Postal mostrar;
+   - `MX DOMINIO → Zoho` (para receber respostas: adicionar o domínio no Zoho da Binary XZ como domínio
+     extra/alias das caixas aline@, gabriel@, comercial@);
+   - `TXT _dmarc.DOMINIO "v=DMARC1; p=none; rua=mailto:..."` nas 2 primeiras semanas; depois `p=quarantine`.
+5. **No Postal**: criar a credencial SMTP (vira `EMAIL_SMTP_POSTAL` no `.env`) e o webhook para
+   `https://SERVIDOR/webhooks/email/mta?token=EMAIL_WEBHOOK_TOKEN` com os eventos de mensagem.
+   Desligar rastreamento de abertura e de clique.
+6. **`.env` do servidor do plugin**: `EMAIL_SMTP_POSTAL`, `EMAIL_VERIFY=millionverifier`,
+   `EMAIL_VERIFY_API_KEY`, `ANTHROPIC_API_KEY`, `EMAIL_PUBLIC_URL`, `EMAIL_UNSUBSCRIBE_SECRET`,
+   `EMAIL_WEBHOOK_TOKEN`. `config/mailboxes.csv` com as caixas do Zoho só de leitura (senha de app).
+7. **Perfil `binary_br`**: trocar `DOMINIO-SECUNDARIO` pelos endereços reais, `physical_address`, revisar
+   `prompts/email_binary_br.md`; `enabled: true`.
+8. **Monitoramento**: cadastrar o domínio no Google Postmaster Tools e o IP no Microsoft SNDS.
+9. **Teste**: `omnichannel email check` (DNS), `EMAIL_MODE=dry-run` com 5 leads reais e leitura em
+   `omnichannel email previa`; primeiro envio real só para endereços do Gabriel (Gmail e Outlook, para ver
+   se cai na caixa de entrada); depois `EMAIL_MODE=on`. O código sobe de 50/dia até 1.000/dia sozinho.
 
 ## Lei e boas práticas
 

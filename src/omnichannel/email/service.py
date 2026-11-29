@@ -44,6 +44,9 @@ HARD_EVENTS = {"hard_bounce", "bounce", "bounced", "invalid_email", "invalid", "
 COMPLAINT_EVENTS = {"spam", "complaint", "complained", "abuse"}
 UNSUB_EVENTS = {"unsubscribed", "unsubscribe"}
 SOFT_EVENTS = {"soft_bounce", "deferred", "transient_failure", "delayed"}
+POLICY_EVENTS = {"policy_block"}      # Gmail/Outlook recusaram por reputação do domínio/IP
+POLICY_PAUSE_MIN = 5                  # pausa o perfil com 5+ recusas por reputação em 24 h...
+POLICY_PAUSE_RATE = 0.02              # ...e acima de 2% dos envios do dia
 SOFT_LIMIT = 3
 INBOX_POLL_MINUTES = 5
 DRY_RUN_PER_TICK = 10   # simulação também chama a IA: poucos por ciclo, para revisar sem gastar à toa
@@ -280,10 +283,10 @@ class EmailService:
         for s in candidates:
             if self.resting(s.address):
                 continue
-            if p.domain_daily_max:
+            if p.domain_daily_max or p.domain_warmup:
                 if s.domain not in domain_full:
                     domain_full[s.domain] = (self.store.sent_since_domain(s.domain, day_start(now, tz))
-                                             >= p.domain_daily_max)
+                                             >= self.domain_cap(p, s.domain))
                 if domain_full[s.domain]:
                     continue
             why = self.usable_transport(p, s)
@@ -301,6 +304,16 @@ class EmailService:
             if best is None or st["sent_today"] < best[0]:
                 best = (st["sent_today"], s)
         return best[1] if best else None
+
+    def domain_cap(self, p: EmailProfile, domain: str) -> int:
+        """Teto de hoje para o domínio: aquecimento (se houver) limitado pelo teto fixo (se houver)."""
+        caps = []
+        if p.domain_warmup:
+            first = self.store.first_send_domain(domain)
+            caps.append(p.domain_warmup.cap((self._clock() - first).days if first else 0))
+        if p.domain_daily_max:
+            caps.append(p.domain_daily_max)
+        return min(caps) if caps else 10 ** 9
 
     def resting(self, address: str) -> str | None:
         """Até quando a caixa descansa (bateu limite, foi restringida ou a senha falhou), ou None."""
@@ -484,6 +497,22 @@ class EmailService:
                                                                "Não enviar mais e-mails.")
         elif event in UNSUB_EVENTS:
             self.unsubscribe(email, row["profile"] if row else "", source=event)
+        elif event in POLICY_EVENTS:
+            p = self.profiles.get(row["profile"]) if row else None
+            if p:
+                since = self._clock() - timedelta(hours=24)
+                blocks = self.store.conn.execute("SELECT COUNT(*) FROM email_events WHERE event='policy_block' "
+                                                 "AND created_at>=?", (now_iso(since),)).fetchone()[0]
+                sent, _b, _c = self.store.rates(p.name, since)
+                if blocks >= POLICY_PAUSE_MIN and blocks > POLICY_PAUSE_RATE * max(sent, 1):
+                    reason = (f"{blocks} recusas por reputação em 24 h ({detail[:120]}): o domínio está esfriando; "
+                              "reduza o volume e revise lista/texto antes de retomar")
+                    self.store.set_state(f"paused:{p.name}", f"{now_iso(self._clock())} {reason}")
+                    log.error("perfil %s PAUSADO: %s", p.name, reason)
+            if row and row["attempts"] < MAX_ATTEMPTS:
+                # o endereço não tem culpa: tenta de novo em 2 dias (o texto já escrito é reaproveitado)
+                self.store.update(row["id"], status="queued", last_error=f"recusado por reputação: {detail}"[:500],
+                                  next_attempt_at=now_iso(self._clock() + timedelta(days=2)))
         elif event in SOFT_EVENTS:
             soft = self.store.conn.execute("SELECT COUNT(*) FROM email_events WHERE email=? AND event IN "
                                            f"({','.join('?' * len(SOFT_EVENTS))})", (email, *SOFT_EVENTS)).fetchone()[0]

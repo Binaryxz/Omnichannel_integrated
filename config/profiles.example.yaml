@@ -51,28 +51,33 @@ profiles:
     variables:
       empresa_nossa: Binary XZ
       atendente: Aline
-    # Prospecção fria B2B no Brasil pelas caixas do Infraforge (feitas para e-mail frio).
-    # As caixas (endereço, servidor, senha) ficam em config/mailboxes.csv, fora do Git: cada linha
-    # com perfil=binary_br vira um remetente deste perfil. Meta: 20 caixas × 25/dia = 500/dia.
+    # Prospecção fria B2B no Brasil: servidor de envio próprio (Postal numa VPS), 1 domínio secundário,
+    # meta de até 1.000/dia. Nenhum provedor suspende a conta; quem decide é o Gmail/Outlook, pela
+    # reputação do domínio e do IP. Por isso o teto sobe aos poucos (domain_warmup) e o perfil pausa
+    # sozinho se aparecer bounce, reclamação ou recusa por reputação.
     email:
-      enabled: false                # ligar depois das caixas aquecidas e do OK do Gabriel
+      enabled: false                # ligar depois do Postal instalado, DNS ok e OK do Gabriel
       audience: cold
       from_name: Aline · Binary XZ
-      senders: []                   # vêm do config/mailboxes.csv
-      reply_to: ""                  # vazio = a resposta volta para a própria caixa
-      bounce_address: ""            # caixa de prospecção: o envelope é a própria caixa
+      transport: postal             # EMAIL_SMTP_POSTAL no .env (credencial SMTP criada no Postal)
+      senders:                      # pessoas reais no domínio secundário (a criar)
+        - aline@DOMINIO-SECUNDARIO.com.br
+        - gabriel@DOMINIO-SECUNDARIO.com.br
+        - comercial@DOMINIO-SECUNDARIO.com.br
+      reply_to: ""                  # vazio = respostas para o remetente (precisa de MX no domínio: ver docs/EMAIL.md)
+      bounce_address: ""            # o Postal usa o próprio return-path (psrp) e avisa por webhook
       company_name: Binary XZ
       physical_address: ""          # endereço da empresa no rodapé (obrigatório)
       signature: "Aline\nBinary XZ · software sob medida"
       brief_file: prompts/email_binary_br.md
       ai_effort: medium
-      hours: "08:30-17:30"
-      warmup: {start: 5, step: 2, daily_max: 25}   # por caixa: ~10 dias até 25/dia
-      hourly_max_per_sender: 5
-      min_gap_seconds: 600          # 10 a 15 min entre envios da mesma caixa
-      domain_daily_max: 100         # até 4 caixas por domínio × 25
-      sender_cooldown_hours: 6      # caixa que bater limite ou bloqueio descansa e as outras assumem
-      verify: true                  # MillionVerifier antes de enviar (EMAIL_VERIFY no .env)
+      hours: "08:00-18:00"
+      domain_warmup: {start: 50, step: 25, daily_max: 1000}   # ~5-6 semanas até 1.000/dia
+      warmup: {start: 20, step: 10, daily_max: 400}            # por remetente
+      hourly_max_per_sender: 45
+      min_gap_seconds: 30
+      sender_cooldown_hours: 6
+      verify: true                  # MillionVerifier antes de enviar (obrigatório com 1 domínio só)
       allow_catch_all: false
       max_emails_per_contact_30d: 2
       max_bounce_rate: 0.02         # pausa o perfil acima disso (7 dias, mínimo 50 envios)

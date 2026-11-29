@@ -17,6 +17,7 @@ E-mail (quando o canal está configurado):
 from __future__ import annotations
 
 import hmac
+import re
 import json
 import logging
 import threading
@@ -64,11 +65,44 @@ def brevo_events(payload: Any) -> list[tuple[str, str, str, str]]:
              str(i.get("reason") or "")) for i in items if isinstance(i, dict)]
 
 
+POSTAL_STATUS = {"HardFail": "hard_bounce", "SoftFail": "soft_bounce", "Sent": "delivered", "Held": "held",
+                 "Bounced": "hard_bounce"}
+
+
+def postal_event(body: dict[str, Any]) -> tuple[str, str, str, str] | None:
+    """Webhook do Postal: com envelope {event, payload} ou só o payload (como na documentação)."""
+    event = str(body.get("event") or "")
+    data = body.get("payload") if isinstance(body.get("payload"), dict) else body
+    if event == "MessageBounced" or ("original_message" in data and "bounce" in data):
+        orig = data.get("original_message") or {}
+        bounce = data.get("bounce") or {}
+        return ("hard_bounce", str(orig.get("to") or ""), str(orig.get("message_id") or ""),
+                str(bounce.get("subject") or "bounce")[:200])
+    msg = data.get("message")
+    if isinstance(msg, dict) and "status" in data:
+        status = str(data.get("status") or "")
+        kind = POSTAL_STATUS.get(status) or {"MessageDeliveryFailed": "hard_bounce", "MessageDelayed": "soft_bounce",
+                                            "MessageSent": "delivered", "MessageHeld": "held"}.get(event, status.lower())
+        if kind == "hard_bounce":
+            from .email.transports import classify_smtp
+            text = f"{data.get('details') or ''} {data.get('output') or ''}"
+            code = int((re.search(r"\b([45]\d\d)\b", text) or [0, 550])[1])
+            if classify_smtp(code, text) == "sender":
+                kind = "policy_block"   # o provedor de quem recebe recusou por reputação/política: não é o endereço
+        return (kind, str(msg.get("to") or ""), str(msg.get("message_id") or ""),
+                f"{status} {data.get('details') or ''} {data.get('output') or ''}".strip()[:300])
+    return None
+
+
 def mta_events(payload: Any) -> list[tuple[str, str, str, str]]:
-    """Formato simples {event, email, message_id, detail} ou registro de log do KumoMTA."""
+    """Postal, registro de log do KumoMTA ou formato simples {event, email, message_id, detail}."""
     out = []
     for i in payload if isinstance(payload, list) else [payload]:
         if not isinstance(i, dict):
+            continue
+        postal = postal_event(i)
+        if postal:
+            out.append(postal)
             continue
         if "type" in i and "recipient" in i:  # KumoMTA log hook
             kind = str(i["type"])

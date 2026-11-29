@@ -2,6 +2,17 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-29 (10): servidor próprio (Postal), 1 domínio, até 1.000/dia
+
+- Gabriel descartou o Infraforge: "quero só disparar até 1 mil e-mails por dia com 1 domínio", lista fria.
+  Decisão: **Postal** numa VPS (IP fixo, porta 25, PTR) + 1 domínio secundário + MillionVerifier;
+  respostas pelo MX no Zoho atual (só recebe). ~US$ 40-50/mês; ~5-6 semanas até 1.000/dia.
+- Código: aquecimento por domínio (`domain_warmup`: 50 → +25/dia → 1.000), leitura dos webhooks do
+  Postal, "recusa por reputação" separada de bounce (não suprime o endereço; pausa o perfil se repetir),
+  caixas só de leitura no `mailboxes.csv`. Perfil de exemplo com transporte `postal`. 54 testes passando.
+- Próximo (Gabriel): domínio secundário, VPS com porta 25, instalar Postal, DNS (lista em `docs/EMAIL.md`),
+  chaves no `.env` do servidor, endereço físico. Depois: check, simulação com 5 leads, envio de teste.
+
 ## 2026-11-28 (9): prospecção fria pelo Infraforge (500/dia)
 
 - O Gabriel contou que o Brevo bloqueava toda hora: o envio era para **lista fria**, que o Brevo (e

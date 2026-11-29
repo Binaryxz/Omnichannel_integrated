@@ -161,6 +161,11 @@ class EmailStore:
         return self.conn.execute(f"SELECT COUNT(*) FROM emails WHERE sender LIKE ? AND status IN {SENT_STATES} "
                                  "AND sent_at>=?", (f"%@{domain.lower()}", now_iso(since))).fetchone()[0]
 
+    def first_send_domain(self, domain: str) -> datetime | None:
+        row = self.conn.execute(f"SELECT MIN(sent_at) FROM emails WHERE sender LIKE ? AND status IN {SENT_STATES}",
+                                (f"%@{domain.lower()}",)).fetchone()[0]
+        return datetime.fromisoformat(row) if row else None
+
     def verification(self, email: str, since: datetime) -> str | None:
         row = self.conn.execute("SELECT result FROM email_verifications WHERE email=? AND checked_at>=?",
                                 (email.lower(), now_iso(since))).fetchone()

@@ -1,4 +1,4 @@
 perfil,endereco,nome,host,porta,usuario,senha,seguranca,imap_host,imap_porta
-# Copie para config/mailboxes.csv (fora do Git) e preencha com as caixas do Infraforge.
-# host/porta/usuario/imap_host: os dados SMTP e IMAP que o Infraforge mostra para cada caixa. usuario vazio = o endereço.
-binary_br,aline@dominio-prospeccao-1.com,Aline · Binary XZ,SMTP_HOST_DO_INFRAFORGE,587,,SENHA_DA_CAIXA,starttls,IMAP_HOST_DO_INFRAFORGE,993
+# Copie para config/mailboxes.csv (fora do Git). Uma linha por caixa.
+# Com Postal: o envio sai pelo EMAIL_SMTP_POSTAL; aqui ficam só as caixas que RECEBEM as respostas (host vazio).
+binary_br,aline@DOMINIO-SECUNDARIO.com.br,,,,,SENHA_DE_APP_DO_ZOHO,,imappro.zoho.com,993

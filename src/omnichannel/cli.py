@@ -75,7 +75,7 @@ def cmd_email(voice: VoiceService, args) -> int:
               f"{s.verify_provider if email.verifier else 'desligada (EMAIL_VERIFY / EMAIL_VERIFY_API_KEY)'}")
         if not email.verifier:
             print("  sem verificação paga: em lista fria o bounce passa de 2% e as caixas caem")
-        no_imap = [m.address for m in s.mailboxes if not m.imap_host]
+        no_imap = [m.address for m in s.mailboxes if not m.imap_host and m.server.host]
         if no_imap:
             problems += 1
             print(f"  {len(no_imap)} caixa(s) sem imap_host: bounces e respostas dessas caixas não voltam "

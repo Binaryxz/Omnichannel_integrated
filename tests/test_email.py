@@ -550,3 +550,64 @@ def test_poll_inboxes_bounce_and_reply_stop_sending(eenv, tmp_path):
     clock.now += timedelta(minutes=5)
     svc.tick()
     assert "já respondeu" in svc.store.recent(1)[0]["last_error"]
+
+
+# ---- servidor próprio (Postal), 1 domínio ------------------------------------------------------------
+from omnichannel.server import postal_event  # noqa: E402
+
+
+def test_postal_webhooks_bounce_fail_and_reputation():
+    bounced = {"event": "MessageBounced", "payload": {
+        "original_message": {"id": 1, "to": "x@acme.com.br", "message_id": "abc@d.com"},
+        "bounce": {"id": 2, "subject": "Mail delivery failed"}}}
+    assert postal_event(bounced) == ("hard_bounce", "x@acme.com.br", "abc@d.com", "Mail delivery failed")
+    hard = {"status": "HardFail", "details": "550 5.1.1 The email account does not exist", "output": "",
+            "message": {"to": "y@acme.com.br", "message_id": "def@d.com"}}
+    assert postal_event(hard)[0] == "hard_bounce"
+    rep = {"event": "MessageDeliveryFailed", "payload": {
+        "status": "HardFail", "details": "Permanent SMTP delivery error",
+        "output": "550-5.7.1 Our system has detected that this message is likely unsolicited mail (spam)",
+        "message": {"to": "z@acme.com.br", "message_id": "ghi@d.com"}}}
+    assert postal_event(rep)[0] == "policy_block"
+    assert postal_event({"status": "Sent", "message": {"to": "a@b.com", "message_id": "1"}})[0] == "delivered"
+
+
+def test_domain_warmup_caps_whole_domain(eenv, tmp_path):
+    p = make_eprofile(domain_warmup=Warmup(start=2, step=1, daily_max=1000), min_gap_seconds=0,
+                      warmup=Warmup(start=100, step=0, daily_max=100))
+    svc, _cw, transports, clock = eenv(profile=p)
+    svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, [f"p{i}@acme{i}.com.br,P,A,," for i in range(6)]))
+    svc.tick()
+    clock.now += timedelta(minutes=5)
+    svc.tick()
+    assert len(transports["mta"].sent) == 2        # dia 0 do domínio: teto 2, somando as duas caixas
+    clock.now += timedelta(days=1)
+    svc.tick()
+    clock.now += timedelta(minutes=5)
+    svc.tick()
+    assert len(transports["mta"].sent) == 5        # dia 1: teto 3
+
+
+def test_reputation_blocks_do_not_suppress_and_pause_profile(eenv, tmp_path):
+    p = make_eprofile(min_gap_seconds=0, warmup=Warmup(start=50, step=0, daily_max=50))
+    svc, _cw, transports, _ = eenv(profile=p)
+    svc.campaign_from_csv("binary_br", "c1", csv_file(tmp_path, [f"p{i}@acme{i}.com.br,P,A,," for i in range(12)]))
+    for _ in range(6):
+        svc.tick()
+    for m in transports["mta"].sent[:6]:
+        svc.handle_event("policy_block", m.to_email, m.message_id, "550 5.7.1 likely unsolicited mail")
+    first = transports["mta"].sent[0]
+    assert not svc.store.suppressed(first.to_email)
+    row = svc.store.by_message(first.message_id)
+    assert row["status"] == "queued" and "reputação" in row["last_error"]
+    assert svc.paused("binary_br") and "reputação" in svc.paused("binary_br")
+
+
+def test_read_only_mailbox_is_not_a_sender(tmp_path):
+    path = tmp_path / "m.csv"
+    path.write_text("perfil,endereco,nome,host,porta,usuario,senha,seguranca,imap_host,imap_porta\n"
+                    "binary_br,aline@prosp.com.br,,,,,s,,imap.test,993\n", encoding="utf-8")
+    boxes = load_mailboxes(str(path))
+    assert boxes[0].imap_host == "imap.test" and not boxes[0].server.host
+    profiles = attach_mailboxes(EmailProfiles(EmailLabels(), (make_eprofile(),)), boxes)
+    assert "aline@prosp.com.br" not in [s.address for s in profiles.get("binary_br").senders]
