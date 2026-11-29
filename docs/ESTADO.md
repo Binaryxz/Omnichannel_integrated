@@ -37,6 +37,18 @@ Medido com o token da Hostinger da sessão (ambiente "test"), sem mudar nada:
   topo do `docs/DEPLOY.md`. Rede `network_public`, entrypoint `websecure` e certresolver
   `letsencryptresolver` são suposições: conferir na stack do Chatwoot.
 
+## 2026-11-29 (13): envio temporário com e-mails prontos
+
+- Publicação no servidor travou em acessos que só o Gabriel tem (DNS de binaryxz.com em outra conta da
+  Hostinger; Docker Manager não roda na VPS; Portainer sem acesso; tag/workflow do GitHub não pode ser
+  disparado desta sessão). Passo a passo de 5 itens deixado para ele (`docs/DEPLOY.md`, topo).
+- Gabriel: "vou disparar com o temporário mesmo, tá muito complexo; preparar os e-mails e depois
+  conecto o Zoho". Feito: `docs/EMAILS_PRONTOS.md` (sequência de 3 e-mails, assuntos A/B/C, variação
+  fintech, respostas rápidas, regras de envio manual) e `config/leads.example.csv`. Listas reais
+  (`config/leads.csv`, `leads/`) ficam fora do Git.
+- Próximo: Gabriel dispara pelo jeito temporário; depois conecta o Zoho e a sequência vira o modelo de
+  reserva do sistema.
+
 ## 2026-11-29 (12): servidor envia, Claude administra pela API
 
 - Medido: desta sessão na nuvem, `smtppro.zoho.com:465/587` e `imappro.zoho.com:993` estão bloqueados.
