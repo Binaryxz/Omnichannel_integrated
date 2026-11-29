@@ -611,3 +611,18 @@ def test_read_only_mailbox_is_not_a_sender(tmp_path):
     assert boxes[0].imap_host == "imap.test" and not boxes[0].server.host
     profiles = attach_mailboxes(EmailProfiles(EmailLabels(), (make_eprofile(),)), boxes)
     assert "aline@prosp.com.br" not in [s.address for s in profiles.get("binary_br").senders]
+
+
+def test_report_counts_replies_and_rates(eenv, tmp_path):
+    from omnichannel.email.inbox import Reply
+    svc, _cw, transports, _ = eenv(profile=make_eprofile(min_gap_seconds=0))
+    svc.campaign_from_csv("binary_br", "teste-zoho", csv_file(tmp_path, ["a@acme.com.br,A,Acme,,",
+                                                                           "b@acme.com.br,B,Acme,,"]))
+    svc.tick()
+    a, b = transports["mta"].sent
+    svc.handle_reply(Reply(from_email=a.to_email, message_ids=(a.message_id,), text="Tenho interesse", opt_out=False))
+    svc.handle_event("hard_bounce", b.to_email, b.message_id, "550 5.1.1")
+    camp = svc.store.report("campaign")[0]
+    assert camp["grupo"] == "teste-zoho" and camp["enviados"] == 2 and camp["respostas"] == 1
+    assert camp["taxa_resposta"] == 50.0 and camp["bounces"] == 1
+    assert {r["grupo"] for r in svc.store.report("sender")} == {a.sender.address, b.sender.address}

@@ -6,8 +6,8 @@ de cada um, sempre a partir do **Chatwoot self-hosted** (`https://chat.binaryxz.
 
 Ordem combinada com o Gabriel:
 1. **Ligação pelo WhatsApp, a partir do Chatwoot** (em andamento: ver `docs/ESTADO.md`);
-2. **E-mail em massa**: prospecção fria por servidor próprio (Postal), 1 domínio secundário, até 1.000/dia
-   (código pronto em dry-run; falta VPS, domínio e DNS: ver `docs/EMAIL.md`);
+2. **E-mail em massa**: prospecção fria, meta 1.000/dia. Fase de teste com caixas do Zoho numa
+   organização separada e domínio secundário (código pronto em dry-run; falta criar: ver `docs/EMAIL.md`);
 3. LinkedIn.
 
 O objetivo é **ligar pelo WhatsApp** usando o número da caixa do Chatwoot (WhatsApp Cloud API da
@@ -83,8 +83,8 @@ Etiqueta `ligar` na conversa, nota privada `/ligar motivo...` ou `POST /calls`.
   new (59) é do Gabriel.
 - Nunca colocar tokens, telefones de clientes ou transcrições no Git.
 - E-mail: `EMAIL_MODE=dry-run` até o Gabriel mandar enviar; primeiro envio real só para endereços dele.
-  Prospecção fria só pelo Postal próprio, no domínio secundário; nunca pelo Brevo (termos de uso) nem
-  pelo domínio `binaryxz.com`. Não pular o aquecimento do domínio nem a verificação da lista. Sem descadastro (link +
+  Prospecção fria só por caixas em domínio secundário (hoje: Zoho em organização separada); nunca pelo
+  Brevo (termos de uso) nem pelo domínio `binaryxz.com` ou pela organização do Zoho do dia a dia. Não pular o aquecimento do domínio nem a verificação da lista. Sem descadastro (link +
   one-click), endereço físico e supressão, o e-mail não sai. Quem respondeu não recebe mais e-mail
   automático.
   Listas e endereços de clientes nunca no Git.

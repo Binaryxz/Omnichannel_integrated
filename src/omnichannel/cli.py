@@ -133,6 +133,19 @@ def cmd_email(voice: VoiceService, args) -> int:
             print(f"=== #{r['id']} {r['status']} para {r['email']} de {r['sender']} ({r['content_source']})\n"
                   f"Assunto: {r['subject']}\n\n{r['body']}\n")
         return 0
+    if args.ecmd == "relatorio":
+        rows = email.store.report(args.por, args.campanha)
+        if not rows:
+            print("Nada enviado ainda.")
+            return 0
+        print(f"{args.por:<34} {'enviados':>8} {'respostas':>9} {'%resp':>6} {'bounce':>6} {'%b':>5} "
+              f"{'spam':>4} {'descad':>6} {'bloq':>5} {'fila':>5} {'simul':>5}")
+        for r in rows:
+            print(f"{str(r['grupo'])[:34]:<34} {r['enviados']:>8} {r['respostas']:>9} {r['taxa_resposta']:>6} "
+                  f"{r['bounces']:>6} {r['taxa_bounce']:>5} {r['reclamacoes']:>4} {r['descadastros']:>6} "
+                  f"{r['bloqueados']:>5} {r['na_fila']:>5} {r['simulados']:>5}")
+        print("\nReferência para e-mail frio: bounce < 2%, spam < 0,1%; resposta de 1% a 5% é comum.")
+        return 0
     if args.ecmd == "caixas":
         print(json.dumps(email.poll_inboxes(force=True), ensure_ascii=False))
         return 0
@@ -323,6 +336,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--limite", type=int, default=30 if name == "fila" else 5)
     e.add_parser("rodar", help="processa a fila uma vez")
     e.add_parser("caixas", help="lê agora as caixas de prospecção (bounces e respostas)")
+    p = e.add_parser("relatorio", help="retorno: enviados, respostas, bounces, spam, descadastros")
+    p.add_argument("--por", choices=("campaign", "sender", "day"), default="campaign",
+                   help="agrupar por campanha, remetente ou dia")
+    p.add_argument("--campanha", type=int)
     p = e.add_parser("brevo", help="conta, domínio de envio (DNS pedido) e webhook no Brevo")
     p.add_argument("--criar-dominio", action="store_true", help="cria no Brevo os domínios dos remetentes")
     p.add_argument("--autenticar", action="store_true", help="pede ao Brevo para conferir o DNS")

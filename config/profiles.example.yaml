@@ -51,33 +51,29 @@ profiles:
     variables:
       empresa_nossa: Binary XZ
       atendente: Aline
-    # Prospecção fria B2B no Brasil: servidor de envio próprio (Postal numa VPS), 1 domínio secundário,
-    # meta de até 1.000/dia. Nenhum provedor suspende a conta; quem decide é o Gmail/Outlook, pela
-    # reputação do domínio e do IP. Por isso o teto sobe aos poucos (domain_warmup) e o perfil pausa
-    # sozinho se aparecer bounce, reclamação ou recusa por reputação.
+    # Prospecção fria B2B no Brasil — FASE DE TESTE: caixas do Zoho numa ORGANIZAÇÃO SEPARADA, com
+    # domínio secundário (o binaryxz.com fica só na organização do dia a dia). Começa pequeno e mede o
+    # retorno (`omnichannel email relatorio`) antes de decidir crescer. As caixas ficam em
+    # config/mailboxes.csv (fora do Git): cada linha com perfil=binary_br vira um remetente.
     email:
-      enabled: false                # ligar depois do Postal instalado, DNS ok e OK do Gabriel
+      enabled: false                # ligar depois das caixas criadas, DNS ok e OK do Gabriel
       audience: cold
       from_name: Aline · Binary XZ
-      transport: postal             # EMAIL_SMTP_POSTAL no .env (credencial SMTP criada no Postal)
-      senders:                      # pessoas reais no domínio secundário (a criar)
-        - aline@DOMINIO-SECUNDARIO.com.br
-        - gabriel@DOMINIO-SECUNDARIO.com.br
-        - comercial@DOMINIO-SECUNDARIO.com.br
-      reply_to: ""                  # vazio = respostas para o remetente (precisa de MX no domínio: ver docs/EMAIL.md)
-      bounce_address: ""            # o Postal usa o próprio return-path (psrp) e avisa por webhook
+      senders: []                   # vêm do config/mailboxes.csv
+      reply_to: ""                  # a resposta volta para a própria caixa (o plugin lê por IMAP)
+      bounce_address: ""            # no Zoho, o envelope precisa ser a própria caixa
       company_name: Binary XZ
       physical_address: ""          # endereço da empresa no rodapé (obrigatório)
       signature: "Aline\nBinary XZ · software sob medida"
       brief_file: prompts/email_binary_br.md
       ai_effort: medium
-      hours: "08:00-18:00"
-      domain_warmup: {start: 50, step: 25, daily_max: 1000}   # ~5-6 semanas até 1.000/dia
-      warmup: {start: 20, step: 10, daily_max: 400}            # por remetente
-      hourly_max_per_sender: 45
-      min_gap_seconds: 30
-      sender_cooldown_hours: 6
-      verify: true                  # MillionVerifier antes de enviar (obrigatório com 1 domínio só)
+      hours: "08:30-17:30"
+      warmup: {start: 5, step: 3, daily_max: 30}   # por caixa: ~9 dias até 30/dia
+      hourly_max_per_sender: 6
+      min_gap_seconds: 480          # 8 a 12 min entre envios da mesma caixa
+      domain_daily_max: 120         # até 4 caixas por domínio × 30
+      sender_cooldown_hours: 6      # caixa que o Zoho travar descansa e as outras assumem
+      verify: true                  # MillionVerifier antes de enviar (EMAIL_VERIFY no .env)
       allow_catch_all: false
       max_emails_per_contact_30d: 2
       max_bounce_rate: 0.02         # pausa o perfil acima disso (7 dias, mínimo 50 envios)

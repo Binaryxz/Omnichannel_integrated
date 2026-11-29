@@ -1,4 +1,6 @@
 perfil,endereco,nome,host,porta,usuario,senha,seguranca,imap_host,imap_porta
-# Copie para config/mailboxes.csv (fora do Git). Uma linha por caixa.
-# Com Postal: o envio sai pelo EMAIL_SMTP_POSTAL; aqui ficam só as caixas que RECEBEM as respostas (host vazio).
-binary_br,aline@DOMINIO-SECUNDARIO.com.br,,,,,SENHA_DE_APP_DO_ZOHO,,imappro.zoho.com,993
+# Copie para config/mailboxes.csv (fora do Git). Uma linha por caixa da organização de prospecção do Zoho.
+# Zoho (contas de empresa, data center .com): SMTP smtppro.zoho.com 465 ssl; IMAP imappro.zoho.com 993.
+# senha = senha de app gerada para cada caixa (Zoho > Minha conta > Segurança > Senhas específicas de app).
+binary_br,aline@DOMINIO-SECUNDARIO.com.br,Aline · Binary XZ,smtppro.zoho.com,465,,SENHA_DE_APP,ssl,imappro.zoho.com,993
+binary_br,gabriel@DOMINIO-SECUNDARIO.com.br,Gabriel · Binary XZ,smtppro.zoho.com,465,,SENHA_DE_APP,ssl,imappro.zoho.com,993

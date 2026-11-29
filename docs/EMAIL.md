@@ -4,30 +4,27 @@ Canal de e-mail do plugin: campanha → fila → regras → texto escrito pela I
 envio pelo remetente da vez → bounces, reclamações e descadastros voltam e bloqueiam novos envios.
 O resultado aparece na conversa do Chatwoot (nota privada e etiquetas), como nas ligações.
 
-## Decisão atual: servidor próprio (Postal), 1 domínio, até 1.000/dia de lista fria (29/11)
+## Decisão atual: fase de teste com Zoho em organização separada (29/11)
 
-Histórico: o Brevo bloqueava a conta toda hora por causa da lista fria; Infraforge e similares foram
-descartados pelo Gabriel. Pedido final: "disparar até 1 mil e-mails por dia com 1 domínio", lista fria.
+O Gabriel decidiu: "começar a disparar com as caixas normais da Binary XZ em outra organização do Zoho
+e ir testando o retorno". A meta continua 1.000/dia, mas o primeiro passo é medir resposta, bounce e
+spam com pouco volume, sem gastar com provedor novo.
 
-- **Por que servidor próprio**: provedores de disparo (Brevo, SES, Mailgun, SendGrid) suspendem conta
-  com lista fria; caixas (Zoho, Google, Mailforge) só chegam a 1.000/dia com dezenas de caixas e vários
-  domínios. Num servidor próprio ninguém suspende a conta: quem decide é o Gmail/Outlook, pela reputação
-  do domínio e do IP.
-- **Postal** (gratuito, código aberto, painel web, DKIM, bounces e webhooks) numa VPS com IP fixo, porta
-  25 de saída liberada e DNS reverso (PTR). Custo: ~US$ 10-20/mês de VPS.
-- **1 domínio secundário** (nunca `binaryxz.com`), com 3 remetentes de pessoas reais. Risco assumido: se
-  o domínio esfriar, todo o envio esfria junto. O código segura com aquecimento do domínio, verificação
-  da lista, pausa automática e separação de "recusa por reputação" de "endereço inexistente".
-- **MillionVerifier** obrigatório (~US$ 30/mês para 1.000/dia).
-- **Respostas**: MX do domínio secundário no Zoho que a Binary XZ já usa (só recebe, não envia por lá);
-  o plugin lê essas caixas por IMAP (linhas "só leitura" no `config/mailboxes.csv`).
-- Custo total estimado: **~US$ 40-50/mês**. Prazo: **1.000/dia em ~5-6 semanas** de aquecimento.
-
-| Perfil | Público | Transporte |
-|---|---|---|
-| `binary_br` | `cold` (B2B Brasil, lista verificada) | Postal (`EMAIL_SMTP_POSTAL`) |
-| `europa` | `consent` | Brevo |
-| `newsletter` | `newsletter` | Brevo |
+- **Organização do Zoho separada**, só para prospecção. Se o Zoho restringir a organização, o e-mail do
+  dia a dia (`binaryxz.com`) não para junto.
+- **Domínio secundário** (ex.: `binaryxz.com.br`): o Zoho não deixa o mesmo domínio em duas organizações,
+  e a regra do projeto é nunca prospectar pelo `binaryxz.com`.
+- **Começo**: 2 a 4 caixas de pessoas reais (Mail Lite, ~US$ 1/caixa/mês; confirmar preço), 5/dia por
+  caixa subindo até 30/dia em ~9 dias, uma a cada 8-12 min, horário comercial. Com 4 caixas: ~120/dia.
+- **Limites do Zoho** (página oficial, nov/2026): 50-500 envios externos por hora por caixa, dinâmico
+  pela reputação; ao passar, a caixa fica até 1 h sem enviar; envio em massa "não permitido pela política
+  de uso". O plugin trata a trava como "caixa descansa e outra assume".
+- **Medir**: `omnichannel email relatorio` (por campanha, remetente ou dia). Referência para frio: bounce
+  < 2%, spam < 0,1%, resposta de 1% a 5%.
+- **Se der retorno e quiser chegar a 1.000/dia**: mais caixas no Zoho até ~250/dia; acima disso, o
+  recomendado é o Inframail (Microsoft, preço fixo ~US$ 111-147/mês, caixas ilimitadas) ou o Zapmail
+  (Google). O Postal (servidor próprio) fica como alternativa no código. Nada disso muda o código: as
+  caixas novas entram no mesmo `config/mailboxes.csv`.
 
 ## O que o código garante
 
@@ -97,32 +94,21 @@ omnichannel email descadastrar --endereco x@empresa.com
 
 ## Passo a passo para ligar (pendente)
 
-1. **Domínio secundário**: comprar um parecido com a marca (ex.: `binaryxz.com.br`), com o site
-   redirecionando para `binaryxz.com`.
-2. **VPS**: IP fixo dedicado, porta 25 de saída liberada (muitos provedores liberam só mediante pedido;
-   DigitalOcean, AWS e Google Cloud bloqueiam), PTR configurável. Tamanho: o que a documentação do Postal
-   pedir para a versão atual (algo como 2 vCPU / 4 GB). Confirmar que o IP não está em lista negra
-   (ex.: mxtoolbox.com/blacklists).
-3. **Postal**: instalar pelo guia oficial (docs.postalserver.io), com o nome `mail.DOMINIO`. No painel:
-   organização → servidor de envio "binary_br" → adicionar o domínio. O Postal mostra os registros DNS.
-4. **DNS do domínio secundário** (o Gabriel cria):
-   - `A mail.DOMINIO → IP da VPS` e o **PTR** do IP → `mail.DOMINIO` (no painel da VPS);
-   - SPF, DKIM e return-path (`psrp`) exatamente como o Postal mostrar;
-   - `MX DOMINIO → Zoho` (para receber respostas: adicionar o domínio no Zoho da Binary XZ como domínio
-     extra/alias das caixas aline@, gabriel@, comercial@);
-   - `TXT _dmarc.DOMINIO "v=DMARC1; p=none; rua=mailto:..."` nas 2 primeiras semanas; depois `p=quarantine`.
-5. **No Postal**: criar a credencial SMTP (vira `EMAIL_SMTP_POSTAL` no `.env`) e o webhook para
-   `https://SERVIDOR/webhooks/email/mta?token=EMAIL_WEBHOOK_TOKEN` com os eventos de mensagem.
-   Desligar rastreamento de abertura e de clique.
-6. **`.env` do servidor do plugin**: `EMAIL_SMTP_POSTAL`, `EMAIL_VERIFY=millionverifier`,
-   `EMAIL_VERIFY_API_KEY`, `ANTHROPIC_API_KEY`, `EMAIL_PUBLIC_URL`, `EMAIL_UNSUBSCRIBE_SECRET`,
-   `EMAIL_WEBHOOK_TOKEN`. `config/mailboxes.csv` com as caixas do Zoho só de leitura (senha de app).
-7. **Perfil `binary_br`**: trocar `DOMINIO-SECUNDARIO` pelos endereços reais, `physical_address`, revisar
-   `prompts/email_binary_br.md`; `enabled: true`.
-8. **Monitoramento**: cadastrar o domínio no Google Postmaster Tools e o IP no Microsoft SNDS.
-9. **Teste**: `omnichannel email check` (DNS), `EMAIL_MODE=dry-run` com 5 leads reais e leitura em
-   `omnichannel email previa`; primeiro envio real só para endereços do Gabriel (Gmail e Outlook, para ver
-   se cai na caixa de entrada); depois `EMAIL_MODE=on`. O código sobe de 50/dia até 1.000/dia sozinho.
+1. **Domínio secundário**: comprar (ex.: `binaryxz.com.br`) e redirecionar o site para `binaryxz.com`.
+2. **Organização nova no Zoho**: criar com esse domínio, verificar o domínio e publicar SPF, DKIM e MX
+   que o Zoho mostra; DMARC `v=DMARC1; p=none; rua=mailto:...` nas 2 primeiras semanas.
+3. **Caixas**: 2 a 4 em nome de pessoas (aline@, gabriel@...), com foto e assinatura. No painel de
+   administração, liberar IMAP e SMTP; em cada caixa, gerar uma **senha de app**.
+4. **`config/mailboxes.csv`** no servidor do plugin (modelo em `config/mailboxes.example.csv`: SMTP
+   `smtppro.zoho.com:465` ssl, IMAP `imappro.zoho.com:993`; confirmar no painel do Zoho, varia por região).
+5. **`.env` do servidor**: `EMAIL_VERIFY=millionverifier`, `EMAIL_VERIFY_API_KEY`, `ANTHROPIC_API_KEY`,
+   `EMAIL_PUBLIC_URL`, `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_WEBHOOK_TOKEN`.
+6. **Perfil `binary_br`**: `physical_address`, revisar `prompts/email_binary_br.md`; `enabled: true`.
+7. **Aquecer as caixas usando**: nos primeiros dias, trocar alguns e-mails normais (com a equipe, com
+   contatos conhecidos) a partir delas.
+8. **Teste**: `omnichannel email check`, `EMAIL_MODE=dry-run` com 5 leads reais e `omnichannel email
+   previa`; primeiro envio real só para endereços do Gabriel (Gmail e Outlook, conferir se caiu na entrada);
+   depois `EMAIL_MODE=on` e acompanhar `omnichannel email relatorio` e `email check` todo dia.
 
 ## Lei e boas práticas
 

@@ -2,6 +2,21 @@
 
 Atualize este arquivo no fim de cada sessão (mais recente em cima).
 
+## 2026-11-29 (11): fase de teste com Zoho em organização separada
+
+- Depois de comparar Postal, Zapmail, Inframail e Zoho (meta 1.000/dia, lista fria, sem Google, "uma só"),
+  o Gabriel decidiu começar pelo Zoho: caixas da Binary XZ em **outra organização do Zoho** e medir o
+  retorno. Ajuste combinado: **domínio secundário** (o Zoho não aceita o `binaryxz.com` em duas
+  organizações, e a regra é não prospectar pelo domínio principal).
+- Recomendação registrada para crescer: Zoho aguenta ~250/dia; para 1.000/dia, Inframail (Microsoft,
+  preço fixo) ou Zapmail (Google). Só configuração: as caixas entram no `config/mailboxes.csv`.
+- Código: perfil `binary_br` no ritmo do Zoho (5 → 30/dia por caixa, 8-12 min entre envios, teto de 120
+  por domínio), modelo do `mailboxes.csv` com SMTP/IMAP do Zoho, novo `omnichannel email relatorio`
+  (enviados, respostas, bounce, spam, descadastros por campanha, remetente ou dia). 55 testes passando.
+- Próximo (Gabriel): domínio secundário, organização nova no Zoho, 2 a 4 caixas com senha de app,
+  MillionVerifier, `.env`/`mailboxes.csv` no servidor, endereço físico. Ainda falta definir onde o plugin
+  roda (servidor com URL pública), pendência que vem da parte das ligações.
+
 ## 2026-11-29 (10): servidor próprio (Postal), 1 domínio, até 1.000/dia
 
 - Gabriel descartou o Infraforge: "quero só disparar até 1 mil e-mails por dia com 1 domínio", lista fria.

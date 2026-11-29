@@ -152,6 +152,33 @@ class EmailStore:
         rows = self.conn.execute(f"SELECT status, COUNT(*) n FROM emails {where} GROUP BY status", args).fetchall()
         return {r["status"]: r["n"] for r in rows}
 
+    def report(self, group: str = "campaign", campaign_id: int | None = None) -> list[dict[str, Any]]:
+        """Retorno por campanha ou por remetente: enviados, respostas, bounces, reclamações, descadastros."""
+        key = {"campaign": "c.name", "sender": "e.sender", "day": "substr(e.sent_at, 1, 10)"}[group]
+        where, args = ("WHERE e.campaign_id=?", (campaign_id,)) if campaign_id else ("", ())
+        rows = self.conn.execute(f"""
+            SELECT {key} AS grupo,
+                   SUM(e.status IN {SENT_STATES}) AS enviados,
+                   SUM(EXISTS(SELECT 1 FROM email_events v WHERE v.email_id=e.id AND v.event='replied')) AS respostas,
+                   SUM(e.status='bounced') AS bounces,
+                   SUM(e.status='complained') AS reclamacoes,
+                   SUM(e.status='unsubscribed') AS descadastros,
+                   SUM(e.status='blocked') AS bloqueados,
+                   SUM(e.status='queued') AS na_fila,
+                   SUM(e.status='dry_run') AS simulados
+            FROM emails e JOIN email_campaigns c ON c.id=e.campaign_id {where}
+            GROUP BY grupo ORDER BY grupo""", args).fetchall()
+        out = []
+        for r in rows:
+            d = {k: (r[k] or 0) for k in r.keys()}
+            d["grupo"] = r["grupo"] or "-"
+            sent = d["enviados"] or 0
+            for k, label in (("respostas", "taxa_resposta"), ("bounces", "taxa_bounce"),
+                             ("reclamacoes", "taxa_reclamacao")):
+                d[label] = round(100 * d[k] / sent, 2) if sent else 0.0
+            out.append(d)
+        return out
+
     # ---- contagens para limites e reputação ---------------------------------------------------
     def sent_since(self, sender: str, since: datetime) -> int:
         return self.conn.execute(f"SELECT COUNT(*) FROM emails WHERE sender=? AND status IN {SENT_STATES} "
